@@ -1,0 +1,384 @@
+import assert from 'node:assert/strict';
+import * as XLSX from 'xlsx';
+import {
+  computeBeneficiadoResumen,
+  computeDevolucionesResumen,
+  computeJabasSaldo,
+  computePedidosResumen,
+  computePesadasPorCamion,
+  computePesadasPorCliente,
+  computePesadasPorClienteCamion,
+  computeStockSummary,
+} from '../src/utils/calculations';
+import { buildEnriquezWorkbook } from '../src/utils/excelExport';
+import {
+  DEFAULT_CONFIG,
+  type DevolucionItem,
+  type JabaMovimiento,
+  type Jornada,
+  type PedidoItem,
+  type PesadaItem,
+  type StockIngreso,
+} from '../src/types/enriquez';
+
+async function runUnitAndFlowTests() {
+  console.log('=== [1/2] PRUEBAS DE NEGOCIO Y FLUJO DE 0 A 100 (GRUPO ENRIQUEZ) ===');
+
+  const jornada: Jornada = {
+    id: 'j-test-01',
+    codigo: '20261202-040000',
+    fechaInicio: '2026/12/02 04:00:00',
+    fechaFin: null,
+    fechaRegistro: '2026/12/02',
+    sedeId: 'sede-lima',
+    sedeNombre: 'Planta Central Lima',
+    pesadorUid: 'uid-pesador-01',
+    pesadorNombre: 'Pesador 01',
+    estado: 'A',
+    creadoMs: Date.now(),
+  };
+
+  // 1. Stock de ingreso (Vivo Macho, Vivo Hembra, Beneficiado)
+  const stocks: StockIngreso[] = [
+    {
+      id: 'st-1',
+      jornadaId: jornada.id,
+      origenId: 'cam-1',
+      origenPlaca: 'APH-879',
+      modalidad: 'VIVO',
+      producto: 'MACHO',
+      avesPorJaba: 7,
+      jabas: 20,
+      aves: 140,
+      pesoBruto: 540,
+      pesadorNombre: 'Pesador 01',
+      creadoEn: '02/12 04:05:00',
+      creadoMs: 1,
+    },
+    {
+      id: 'st-2',
+      jornadaId: jornada.id,
+      origenId: 'cam-1',
+      origenPlaca: 'APH-879',
+      modalidad: 'VIVO',
+      producto: 'HEMBRA',
+      avesPorJaba: 9,
+      jabas: 15,
+      aves: 135,
+      pesoBruto: 435,
+      pesadorNombre: 'Pesador 01',
+      creadoEn: '02/12 04:06:00',
+      creadoMs: 2,
+    },
+    {
+      id: 'st-3',
+      jornadaId: jornada.id,
+      origenId: 'cam-ben',
+      origenPlaca: 'BENEFICIADO-01',
+      modalidad: 'BENEFICIADO',
+      producto: 'MACHO',
+      avesPorJaba: 10,
+      jabas: 10,
+      aves: 100,
+      pesoBruto: 265,
+      pesadorNombre: 'Pesador 01',
+      creadoEn: '02/12 04:10:00',
+      creadoMs: 3,
+    },
+  ];
+
+  // 2. Pedidos (Programación Nocturna vs Venta Adicional en Planta)
+  const pedidos: PedidoItem[] = [
+    {
+      id: 'ped-1',
+      jornadaId: jornada.id,
+      clienteId: 'cli-1',
+      clienteNombre: 'Pollería El Dorado',
+      modalidad: 'BENEFICIADO',
+      tipoPedido: 'PROGRAMADO',
+      producto: 'MACHO',
+      jabas: 5,
+      pesadorNombre: 'Administrador General',
+      creadoEn: '01/12 22:30:00',
+      creadoMs: 10,
+    },
+    {
+      id: 'ped-2',
+      jornadaId: jornada.id,
+      clienteId: 'cli-1',
+      clienteNombre: 'Pollería El Dorado',
+      modalidad: 'BENEFICIADO',
+      tipoPedido: 'ADICIONAL',
+      producto: 'MACHO',
+      jabas: 2,
+      pesadorNombre: 'Pesador 01',
+      creadoEn: '02/12 05:15:00',
+      creadoMs: 11,
+    },
+    {
+      id: 'ped-3',
+      jornadaId: jornada.id,
+      clienteId: 'cli-2',
+      clienteNombre: 'Mercado Santa Anita - Puesto 12',
+      modalidad: 'VIVO',
+      tipoPedido: 'PROGRAMADO',
+      producto: 'MACHO',
+      jabas: 5,
+      pesadorNombre: 'Administrador General',
+      creadoEn: '01/12 22:35:00',
+      creadoMs: 12,
+    },
+  ];
+
+  // 3. Pesadas (Vivo: Neto = Bruto - Tara; Beneficiado: Final = (Bruto - Tara) + aves * 0.200)
+  const pesadas: PesadaItem[] = [
+    {
+      id: 'pes-1',
+      jornadaId: jornada.id,
+      clienteId: 'cli-2',
+      clienteNombre: 'Mercado Santa Anita - Puesto 12',
+      origenId: 'cam-1',
+      origenPlaca: 'APH-879',
+      modalidad: 'VIVO',
+      esAdicional: false,
+      producto: 'MACHO',
+      jabas: 5,
+      aves: 35,
+      taraJaba: 7,
+      taraTotal: 35, // 5 * 7
+      pesoBruto: 135,
+      pesoNetoBase: 100,
+      aumentoPorPolloKg: 0,
+      aumentoTotalKg: 0,
+      pesoNeto: 100, // 135 - 35
+      pesoPromedio: 100 / 35,
+      pesadorUid: 'uid-pesador-01',
+      pesadorNombre: 'Pesador 01',
+      fechaHora: '02/12 04:30:00',
+      creadoMs: 20,
+    },
+    {
+      id: 'pes-2',
+      jornadaId: jornada.id,
+      clienteId: 'cli-1',
+      clienteNombre: 'Pollería El Dorado',
+      origenId: 'cam-ben',
+      origenPlaca: 'BENEFICIADO-01',
+      modalidad: 'BENEFICIADO',
+      esAdicional: false,
+      producto: 'MACHO',
+      jabas: 5,
+      aves: 50,
+      taraJaba: 2.5,
+      taraTotal: 12.5, // 5 * 2.5
+      pesoBruto: 122.5,
+      pesoNetoBase: 110, // 122.5 - 12.5
+      aumentoPorPolloKg: 0.2,
+      aumentoTotalKg: 10, // 50 * 0.200
+      pesoNeto: 120, // 110 + 10
+      pesoPromedio: 120 / 50,
+      pesadorUid: 'uid-pesador-01',
+      pesadorNombre: 'Pesador 01',
+      fechaHora: '02/12 04:45:00',
+      creadoMs: 21,
+    },
+    {
+      id: 'pes-3',
+      jornadaId: jornada.id,
+      clienteId: 'cli-1',
+      clienteNombre: 'Pollería El Dorado',
+      origenId: 'cam-ben',
+      origenPlaca: 'BENEFICIADO-01',
+      modalidad: 'BENEFICIADO',
+      esAdicional: true,
+      producto: 'MACHO',
+      jabas: 2,
+      aves: 20,
+      taraJaba: 2.5,
+      taraTotal: 5,
+      pesoBruto: 49,
+      pesoNetoBase: 44,
+      aumentoPorPolloKg: 0.2,
+      aumentoTotalKg: 4, // 20 * 0.200
+      pesoNeto: 48, // 44 + 4
+      pesoPromedio: 48 / 20,
+      pesadorUid: 'uid-pesador-01',
+      pesadorNombre: 'Pesador 01',
+      fechaHora: '02/12 05:20:00',
+      creadoMs: 22,
+    },
+  ];
+
+  // 4. Devoluciones (1 por unidades + 1 por kg directos de partes dañadas)
+  const devoluciones: DevolucionItem[] = [
+    {
+      id: 'dev-1',
+      jornadaId: jornada.id,
+      clienteId: 'cli-2',
+      clienteNombre: 'Mercado Santa Anita - Puesto 12',
+      origenId: 'cam-1',
+      origenPlaca: 'APH-879',
+      modalidad: 'VIVO',
+      producto: 'MACHO',
+      jabas: 0,
+      aves: 2,
+      taraJaba: 0,
+      taraTotal: 0,
+      pesoBruto: 5.6,
+      pesoNeto: 5.6,
+      motivo: 'Pollo Muerto',
+      detalle: '2 pollos ahogados en traslado',
+      pesadorNombre: 'Pesador 01',
+      fechaHora: '02/12 05:30:00',
+      creadoMs: 30,
+    },
+    {
+      id: 'dev-2',
+      jornadaId: jornada.id,
+      clienteId: 'cli-1',
+      clienteNombre: 'Pollería El Dorado',
+      origenId: 'cam-ben',
+      origenPlaca: 'BENEFICIADO-01',
+      modalidad: 'BENEFICIADO',
+      producto: 'MACHO',
+      jabas: 0,
+      aves: 0,
+      taraJaba: 0,
+      taraTotal: 0,
+      pesoBruto: 2.5,
+      pesoNeto: 2.5,
+      motivo: 'Parte Malograda (Pechos / Presas)',
+      detalle: '2.5 kg de pechos golpeados',
+      pesadorNombre: 'Pesador 01',
+      fechaHora: '02/12 05:40:00',
+      creadoMs: 31,
+    },
+  ];
+
+  // 5. Movimientos de Jabas
+  const jabasMovs: JabaMovimiento[] = [
+    {
+      id: 'jm-1',
+      jornadaId: jornada.id,
+      clienteId: 'cli-1',
+      clienteNombre: 'Pollería El Dorado',
+      tipo: 'DEVUELTA',
+      cantidad: 4,
+      observacion: 'Retorno de jabas limpias',
+      pesadorNombre: 'Pesador 01',
+      fechaHora: '02/12 06:00:00',
+      creadoMs: 40,
+    },
+  ];
+
+  // Assertions
+  const stockSum = computeStockSummary(stocks, pesadas);
+  assert.equal(stockSum.ingreso.totalJabas, 45, 'Ingreso total jabas debe ser 45');
+  assert.equal(stockSum.ingreso.totalAves, 375, 'Ingreso total aves debe ser 375');
+  assert.equal(stockSum.despacho.totalJabas, 12, 'Despacho total jabas debe ser 12');
+  assert.equal(stockSum.despacho.totalAves, 105, 'Despacho total aves debe ser 105');
+  assert.equal(stockSum.sobrante.totalJabas, 33, 'Sobrante jabas debe ser 33');
+  console.log('  [OK] Stock Ingreso / Despacho / Sobrante');
+
+  const pedSum = computePedidosResumen(pedidos);
+  assert.equal(pedSum.totalProg, 10, 'Pedidos programados debe ser 10 jabas');
+  assert.equal(pedSum.totalAdic, 2, 'Pedidos adicionales debe ser 2 jabas');
+  assert.equal(pedSum.totalJabas, 12, 'Pedidos total debe ser 12 jabas');
+  console.log('  [OK] Pedidos Programado vs Adicional');
+
+  const pesCli = computePesadasPorCliente(pesadas);
+  assert.equal(Number(pesCli.total.pesoNeto.toFixed(2)), 268.0, 'Peso final total debe ser 268.00 kg');
+  assert.equal(Number(pesCli.total.aumentoKg.toFixed(2)), 14.0, 'Aumento beneficiado total debe ser +14.00 kg');
+  console.log('  [OK] Pesadas por Cliente (Vivo + Beneficiado +200g/pollo)');
+
+  const pesCliCam = computePesadasPorClienteCamion(pesadas);
+  assert.equal(pesCliCam.length, 2, 'Debe haber 2 filas cliente-camion');
+  const pesCam = computePesadasPorCamion(pesadas, devoluciones);
+  assert.equal(pesCam.length, 2, 'Debe haber 2 camiones');
+  console.log('  [OK] Consolidado por Cliente-Camión y Camión');
+
+  const benSum = computeBeneficiadoResumen(pesadas, devoluciones);
+  assert.equal(benSum.total.pollos, 70, 'Beneficiado total pollos = 70');
+  assert.equal(Number(benSum.total.aumentoKg.toFixed(2)), 14.0, 'Beneficiado aumento = 14 kg');
+  assert.equal(Number(benSum.total.devolucionesKg.toFixed(2)), 2.5, 'Beneficiado devoluciones = 2.5 kg');
+  assert.equal(Number(benSum.total.pesoFinalCobrar.toFixed(2)), 165.5, 'Beneficiado cobrable = 168 - 2.5 = 165.5 kg');
+  console.log('  [OK] Liquidación Pollo Beneficiado (+200g - devoluciones kg)');
+
+  const devSum = computeDevolucionesResumen(devoluciones);
+  assert.equal(devSum.totalAves, 2, 'Devoluciones total aves = 2');
+  assert.equal(Number(devSum.totalPesoNeto.toFixed(2)), 8.1, 'Devoluciones peso neto = 8.1 kg');
+  console.log('  [OK] Devoluciones por unidades y por kg directos');
+
+  const jabasSaldo = computeJabasSaldo(pesadas, jabasMovs);
+  const dorado = jabasSaldo.find((j) => j.clienteNombre === 'Pollería El Dorado');
+  assert.ok(dorado, 'Debe existir saldo de jabas para Pollería El Dorado');
+  assert.equal(dorado.entregadasDespacho, 7, 'Pollería El Dorado recibió 7 jabas por despacho');
+  assert.equal(dorado.devueltas, 4, 'Pollería El Dorado devolvió 4 jabas');
+  assert.equal(dorado.saldo, 3, 'Saldo pendiente Pollería El Dorado = 3 jabas');
+  console.log('  [OK] Control y saldo de Jabas por cliente');
+
+  // 6. Exportación Excel 7 hojas
+  const { workbook, fileName, summaryText } = buildEnriquezWorkbook({
+    jornada,
+    config: DEFAULT_CONFIG,
+    stocks,
+    pedidos,
+    pesadas,
+    devoluciones,
+    jabasMovs,
+  });
+  assert.equal(workbook.SheetNames.length, 7, 'El Excel debe tener exactamente 7 hojas');
+  assert.ok(fileName.startsWith('GrupoEnriquez_Jornada_'), 'Archivo Excel debe llevar nombre GrupoEnriquez');
+  assert.ok(!/cartuja/i.test(fileName + summaryText), 'No debe existir ninguna mención a Cartuja en Excel/resumen');
+  const buf = XLSX.write(workbook, { bookType: 'xlsx', type: 'buffer' });
+  assert.ok(buf.byteLength > 5000, 'Buffer XLSX generado válido');
+  console.log(`  [OK] Excel 7 hojas generado (${fileName}, ${buf.byteLength} bytes): ${workbook.SheetNames.join(', ')}`);
+}
+
+async function runLiveHttpTests() {
+  console.log('\n=== [2/2] PRUEBAS EN VIVO DE PRODUCCIÓN (2 SITIOS FIREBASE HOSTING) ===');
+
+  const urls = [
+    { url: 'https://grupo-enriquez-pe.web.app/', label: 'Web Promocional Home', expect: ['Grupo Enriquez', 'Control Avícola', 'hero-animado.mp4'] },
+    { url: 'https://grupo-enriquez-pe.web.app/styles.css', label: 'Web Promocional CSS', expect: ['--gold-500'] },
+    { url: 'https://grupo-enriquez-pe.web.app/app.js', label: 'Web Promocional JS', expect: ['buildQuoteMessage'] },
+    { url: 'https://grupo-enriquez-pe.web.app/assets/logo-emblema.png', label: 'Asset Emblema PNG', binary: true },
+    { url: 'https://grupo-enriquez-pe.web.app/assets/hero-animado.mp4', label: 'Asset Video Animado HD', binary: true },
+    { url: 'https://grupo-enriquez-pe.web.app/og-image.jpg', label: 'Web OG Image', binary: true },
+    { url: 'https://app-grupo-enriquez.web.app/', label: 'App Operativa Home', expect: ['Grupo Enriquez', 'app-grupo-enriquez.web.app'] },
+    { url: 'https://app-grupo-enriquez.web.app/admin', label: 'App Panel Admin Route', expect: ['Grupo Enriquez'] },
+    { url: 'https://app-grupo-enriquez.web.app/manifest.webmanifest', label: 'PWA Manifest Planta', expect: ['Grupo Enriquez'] },
+    { url: 'https://app-grupo-enriquez.web.app/manifest-admin.webmanifest', label: 'PWA Manifest Admin', expect: ['Enriquez Admin'] },
+    { url: 'https://app-grupo-enriquez.web.app/sw.js', label: 'Service Worker v3.1.0', expect: ['grupo-enriquez-v3.1.0'] },
+  ];
+
+  for (const item of urls) {
+    const res = await fetch(item.url);
+    assert.equal(res.status, 200, `${item.label} devolvió HTTP ${res.status}`);
+    if (item.binary) {
+      const ab = await res.arrayBuffer();
+      assert.ok(ab.byteLength > 1000, `${item.label} demasiado pequeño (${ab.byteLength} bytes)`);
+      console.log(`  [OK] 200 ${item.label} (${Math.round(ab.byteLength / 1024)} KB)`);
+    } else {
+      const txt = await res.text();
+      assert.ok(!/cartuja/i.test(txt), `${item.label} contiene referencia residual a Cartuja!`);
+      for (const token of item.expect || []) {
+        assert.ok(txt.includes(token), `${item.label} no contiene "${token}"`);
+      }
+      console.log(`  [OK] 200 ${item.label} (verificado sin Cartuja)`);
+    }
+  }
+}
+
+(async () => {
+  try {
+    await runUnitAndFlowTests();
+    await runLiveHttpTests();
+    console.log('\n============================================================');
+    console.log(' TODAS LAS PRUEBAS DE 0 A 100 PASARON CON ÉXITO (100% OK)');
+    console.log('============================================================');
+  } catch (err) {
+    console.error('\n[FALLO EN PRUEBAS]', err);
+    process.exit(1);
+  }
+})();

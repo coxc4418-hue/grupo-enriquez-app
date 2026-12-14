@@ -1,0 +1,76 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/usuarios/$(request.auth.uid));
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == 'admin@grupoenriquez.pe' ||
+        (exists(/databases/$(database)/documents/usuarios/$(request.auth.uid)) && userDoc().data.rol == 'admin')
+      );
+    }
+
+    // Configuración global (correo destino Excel, tara por defecto, aves/jaba, empresa)
+    match /config/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // Usuarios del sistema (Admin y Pesadores)
+    match /usuarios/{uid} {
+      allow read: if isSignedIn();
+      allow create: if isAdmin() || (isSignedIn() && request.auth.uid == uid);
+      allow update: if isAdmin() || (
+        isSignedIn() && request.auth.uid == uid
+        && request.resource.data.rol == resource.data.rol
+      );
+      allow delete: if isAdmin();
+    }
+
+    // Catálogos maestros (Pesadores, Sedes, Clientes, Orígenes/Camiones)
+    match /sedes/{id} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn();
+    }
+    match /clientes/{id} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn();
+    }
+    match /origenes/{id} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn();
+    }
+
+    // Operación diaria: Jornadas, Stock, Pedidos, Pesadas, Devoluciones, Jabas
+    match /jornadas/{id} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn();
+    }
+    match /stocks/{id} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn();
+    }
+    match /pedidos/{id} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn();
+    }
+    match /pesadas/{id} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn();
+    }
+    match /devoluciones/{id} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn();
+    }
+    match /jabas_movimientos/{id} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn();
+    }
+  }
+}

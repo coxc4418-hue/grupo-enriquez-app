@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>Grupo Enriquez — Distribución de Aves · Pesaje y Control</title>
+    <meta
+      name="description"
+      content="Grupo Enriquez · Sistema offline-first en modo tablet pantalla completa para distribución de aves (Vivo y Beneficiado): Programación nocturna, Balanza táctil, Adicionales, Devoluciones, Jabas y Excel en 1 clic."
+    />
+    <meta name="theme-color" content="#090d16" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Grupo Enriquez" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link id="pwa-manifest" rel="manifest" href="/manifest.webmanifest" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Grupo Enriquez" />
+    <meta property="og:url" content="https://app-grupo-enriquez.web.app/" />
+    <meta property="og:title" content="Grupo Enriquez — Distribución de Aves" />
+    <meta
+      property="og:description"
+      content="Terminal de pesaje para tablet (Pollo Vivo y Beneficiado), trabajo sin internet, programación nocturna y panel administrativo con Excel en 1 clic."
+    />
+    <meta property="og:image" content="https://app-grupo-enriquez.web.app/og-image.jpg" />
+    <meta property="og:image:secure_url" content="https://app-grupo-enriquez.web.app/og-image.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Grupo Enriquez — Distribución de Aves" />
+    <meta name="twitter:image" content="https://app-grupo-enriquez.web.app/og-image.jpg" />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      if (window.location.pathname.startsWith('/admin')) {
+        var ml = document.getElementById('pwa-manifest');
+        if (ml) ml.setAttribute('href', '/manifest-admin.webmanifest');
+      }
+    </script>
+  </head>
+  <body class="bg-[#090d16] text-slate-100 antialiased selection:bg-amber-500/30 selection:text-amber-200">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

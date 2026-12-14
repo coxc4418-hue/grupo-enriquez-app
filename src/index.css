@@ -1,0 +1,82 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    max-width: 100vw;
+    overflow-x: hidden;
+    background-color: #090d16;
+    color: #e2e8f0;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    background-image:
+      radial-gradient(circle at 12% -10%, rgba(245, 158, 11, 0.09), transparent 40%),
+      radial-gradient(circle at 88% -8%, rgba(225, 29, 72, 0.08), transparent 40%);
+  }
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #090d16;
+}
+::-webkit-scrollbar-thumb {
+  background: #27354f;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #f59e0b;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.glass-panel {
+  background: linear-gradient(160deg, rgba(22, 32, 51, 0.92) 0%, rgba(12, 18, 30, 0.96) 100%);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.auth-grid {
+  background-image:
+    linear-gradient(rgba(245, 158, 11, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(245, 158, 11, 0.04) 1px, transparent 1px);
+  background-size: 44px 44px;
+}
+
+@keyframes scan {
+  0% { transform: translateY(-100%); opacity: 0; }
+  30% { opacity: 0.45; }
+  70% { opacity: 0.45; }
+  100% { transform: translateY(100vh); opacity: 0; }
+}
+.animate-scan {
+  animation: scan 8s linear infinite;
+}
+
+.numpad-key {
+  background: linear-gradient(180deg, #1b263b 0%, #131c2e 100%);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  transition: transform 0.08s ease, border-color 0.15s ease, background 0.15s ease;
+}
+.numpad-key:active {
+  transform: scale(0.95);
+  border-color: rgba(245, 158, 11, 0.65);
+  background: #243350;
+}

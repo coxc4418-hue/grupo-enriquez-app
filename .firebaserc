@@ -1,0 +1,17 @@
+{
+  "projects": {
+    "default": "grupo-enriquez-pe"
+  },
+  "targets": {
+    "grupo-enriquez-pe": {
+      "hosting": {
+        "web": [
+          "grupo-enriquez-pe"
+        ],
+        "app": [
+          "app-grupo-enriquez"
+        ]
+      }
+    }
+  }
+}

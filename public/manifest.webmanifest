@@ -1,0 +1,16 @@
+{
+  "name": "Grupo Enriquez · Distribución de Aves",
+  "short_name": "Grupo Enriquez",
+  "description": "Terminal táctil en pantalla completa para pesaje, stock, pedidos, devoluciones, jabas y exportación Excel.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#090d16",
+  "theme_color": "#090d16",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
