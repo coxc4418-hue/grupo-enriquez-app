@@ -1,11 +1,161 @@
 import type {
+  AppConfig,
   DevolucionItem,
   JabaMovimiento,
+  Jornada,
   ModalidadPollo,
+  PedidoGlobal,
   PedidoItem,
   PesadaItem,
   StockIngreso,
 } from '../types/enriquez';
+
+export function extractHora(fechaHora?: string): string {
+  if (!fechaHora) return '—';
+  const parts = fechaHora.trim().split(/\s+/);
+  return parts.length >= 2 ? parts[parts.length - 1] : fechaHora;
+}
+
+export function extractFecha(fechaHora?: string): string {
+  if (!fechaHora) return '—';
+  const parts = fechaHora.trim().split(/\s+/);
+  return parts[0] || fechaHora;
+}
+
+export interface PedidoGlobalAvanceCliente {
+  clienteNombre: string;
+  vivoMachoJabas: number;
+  vivoHembraJabas: number;
+  benMachoUnd: number;
+  benHembraUnd: number;
+  adicionalesCount: number;
+}
+
+export interface PedidoGlobalAvance {
+  configured: boolean;
+  totalJabasMacho: number;
+  totalJabasHembra: number;
+  avesPorJabaMacho: number;
+  avesPorJabaHembra: number;
+  vivo: {
+    machoProgJabas: number;
+    machoDespJabas: number;
+    machoRestJabas: number;
+    hembraProgJabas: number;
+    hembraDespJabas: number;
+    hembraRestJabas: number;
+    totalProgJabas: number;
+    totalDespJabas: number;
+    totalRestJabas: number;
+  };
+  beneficiado: {
+    machoJabasAsignadas: number;
+    hembraJabasAsignadas: number;
+    machoProgUnd: number;
+    machoDespUnd: number;
+    machoRestUnd: number;
+    hembraProgUnd: number;
+    hembraDespUnd: number;
+    hembraRestUnd: number;
+    totalProgUnd: number;
+    totalDespUnd: number;
+    totalRestUnd: number;
+  };
+  porCliente: PedidoGlobalAvanceCliente[];
+}
+
+export function computePedidoGlobalAvance(
+  jornada: Jornada | null | undefined,
+  pesadas: PesadaItem[],
+  config?: Pick<AppConfig, 'avesPorJabaMacho' | 'avesPorJabaHembra'>,
+): PedidoGlobalAvance {
+  const pg: PedidoGlobal | undefined = jornada?.pedidoGlobal;
+  const avesM = pg?.avesPorJabaMacho || config?.avesPorJabaMacho || 7;
+  const avesH = pg?.avesPorJabaHembra || config?.avesPorJabaHembra || 9;
+
+  const totalJabasMacho = Math.max(0, pg?.totalJabasMacho ?? 0);
+  const totalJabasHembra = Math.max(0, pg?.totalJabasHembra ?? 0);
+  const vivoMachoProg = Math.min(totalJabasMacho, Math.max(0, pg?.vivoJabasMacho ?? 0));
+  const vivoHembraProg = Math.min(totalJabasHembra, Math.max(0, pg?.vivoJabasHembra ?? 0));
+
+  const benMachoJabas = Math.max(0, totalJabasMacho - vivoMachoProg);
+  const benHembraJabas = Math.max(0, totalJabasHembra - vivoHembraProg);
+  const benMachoProgUnd = benMachoJabas * avesM;
+  const benHembraProgUnd = benHembraJabas * avesH;
+
+  let vivoMachoDesp = 0;
+  let vivoHembraDesp = 0;
+  let benMachoDespUnd = 0;
+  let benHembraDespUnd = 0;
+
+  const cliMap = new Map<string, PedidoGlobalAvanceCliente>();
+
+  for (const p of pesadas) {
+    const mod = modalidadOf(p);
+    const cur = cliMap.get(p.clienteNombre) || {
+      clienteNombre: p.clienteNombre,
+      vivoMachoJabas: 0,
+      vivoHembraJabas: 0,
+      benMachoUnd: 0,
+      benHembraUnd: 0,
+      adicionalesCount: 0,
+    };
+    if (p.esAdicional) cur.adicionalesCount += 1;
+    if (mod === 'VIVO') {
+      if (p.producto === 'MACHO') {
+        vivoMachoDesp += p.jabas;
+        cur.vivoMachoJabas += p.jabas;
+      } else {
+        vivoHembraDesp += p.jabas;
+        cur.vivoHembraJabas += p.jabas;
+      }
+    } else {
+      if (p.producto === 'MACHO') {
+        benMachoDespUnd += p.aves;
+        cur.benMachoUnd += p.aves;
+      } else {
+        benHembraDespUnd += p.aves;
+        cur.benHembraUnd += p.aves;
+      }
+    }
+    cliMap.set(p.clienteNombre, cur);
+  }
+
+  return {
+    configured: Boolean(pg && (totalJabasMacho > 0 || totalJabasHembra > 0)),
+    totalJabasMacho,
+    totalJabasHembra,
+    avesPorJabaMacho: avesM,
+    avesPorJabaHembra: avesH,
+    vivo: {
+      machoProgJabas: vivoMachoProg,
+      machoDespJabas: vivoMachoDesp,
+      machoRestJabas: vivoMachoProg - vivoMachoDesp,
+      hembraProgJabas: vivoHembraProg,
+      hembraDespJabas: vivoHembraDesp,
+      hembraRestJabas: vivoHembraProg - vivoHembraDesp,
+      totalProgJabas: vivoMachoProg + vivoHembraProg,
+      totalDespJabas: vivoMachoDesp + vivoHembraDesp,
+      totalRestJabas: vivoMachoProg + vivoHembraProg - (vivoMachoDesp + vivoHembraDesp),
+    },
+    beneficiado: {
+      machoJabasAsignadas: benMachoJabas,
+      hembraJabasAsignadas: benHembraJabas,
+      machoProgUnd: benMachoProgUnd,
+      machoDespUnd: benMachoDespUnd,
+      machoRestUnd: benMachoProgUnd - benMachoDespUnd,
+      hembraProgUnd: benHembraProgUnd,
+      hembraDespUnd: benHembraDespUnd,
+      hembraRestUnd: benHembraProgUnd - benHembraDespUnd,
+      totalProgUnd: benMachoProgUnd + benHembraProgUnd,
+      totalDespUnd: benMachoDespUnd + benHembraDespUnd,
+      totalRestUnd: benMachoProgUnd + benHembraProgUnd - (benMachoDespUnd + benHembraDespUnd),
+    },
+    porCliente: Array.from(cliMap.values()).sort((a, b) =>
+      a.clienteNombre.localeCompare(b.clienteNombre),
+    ),
+  };
+}
 
 export function modalidadOf(item: { modalidad?: ModalidadPollo }): ModalidadPollo {
   return item.modalidad === 'BENEFICIADO' ? 'BENEFICIADO' : 'VIVO';

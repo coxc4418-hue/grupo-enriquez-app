@@ -46,6 +46,17 @@ export interface OrigenCamion {
   activo: boolean;
 }
 
+export interface PedidoGlobal {
+  totalJabasMacho: number; // ej. 300 jabas macho totales
+  totalJabasHembra: number; // ej. 100 jabas hembra totales
+  vivoJabasMacho: number; // ej. 100 jabas macho para despacho vivo
+  vivoJabasHembra: number; // ej. 50 jabas hembra para despacho vivo
+  avesPorJabaMacho: number; // ej. 7 aves/jaba macho -> (300-100)*7 = 1400 und beneficiado
+  avesPorJabaHembra: number; // ej. 9 aves/jaba hembra -> (100-50)*9 = 450 und beneficiado
+  actualizadoEn: string;
+  actualizadoPor: string;
+}
+
 export interface Jornada {
   id: string;
   codigo: string; // ej. 20261125-073000
@@ -58,6 +69,7 @@ export interface Jornada {
   pesadorNombre: string;
   estado: JornadaEstado;
   creadoMs: number;
+  pedidoGlobal?: PedidoGlobal;
 }
 
 export interface StockIngreso {

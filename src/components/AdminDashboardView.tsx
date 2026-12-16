@@ -29,6 +29,7 @@ import type {
   UserRole,
 } from '../types/enriquez';
 import { computePedidosResumen, fmtInt, fmtNum, modalidadOf } from '../utils/calculations';
+import { PedidoGlobalBoard } from './PedidoGlobalBoard';
 
 interface AdminDashboardViewProps {
   config: AppConfig;
@@ -46,6 +47,17 @@ interface AdminDashboardViewProps {
   onSendProgramacionBatch: (
     jornadaId: string,
     items: { clienteId: string; clienteNombre: string; modalidad: ModalidadPollo; producto: ProductoTipo; jabas: number }[],
+  ) => Promise<void>;
+  onSavePedidoGlobal: (
+    jornadaId: string,
+    data: {
+      totalJabasMacho: number;
+      totalJabasHembra: number;
+      vivoJabasMacho: number;
+      vivoJabasHembra: number;
+      avesPorJabaMacho: number;
+      avesPorJabaHembra: number;
+    },
   ) => Promise<void>;
   onExportJornada: (jornada: Jornada, sendMail: boolean) => void;
   onSaveConfig: (next: AppConfig) => Promise<void>;
@@ -73,6 +85,7 @@ export function AdminDashboardView({
   onOpenJornada,
   onCloseJornada,
   onSendProgramacionBatch,
+  onSavePedidoGlobal,
   onExportJornada,
   onSaveConfig,
   onCreateUser,
@@ -86,6 +99,15 @@ export function AdminDashboardView({
   const [progSedeId, setProgSedeId] = useState(sedes[0]?.id || '');
   const [progDraft, setProgDraft] = useState<Record<string, { macho: string; hembra: string }>>({});
   const [sendingProg, setSendingProg] = useState(false);
+
+  // Pedido Global del día (Solo Admin)
+  const [pgTotalM, setPgTotalM] = useState(() => String(openJornada?.pedidoGlobal?.totalJabasMacho ?? ''));
+  const [pgTotalH, setPgTotalH] = useState(() => String(openJornada?.pedidoGlobal?.totalJabasHembra ?? ''));
+  const [pgVivoM, setPgVivoM] = useState(() => String(openJornada?.pedidoGlobal?.vivoJabasMacho ?? ''));
+  const [pgVivoH, setPgVivoH] = useState(() => String(openJornada?.pedidoGlobal?.vivoJabasHembra ?? ''));
+  const [pgAvesM, setPgAvesM] = useState(() => String(openJornada?.pedidoGlobal?.avesPorJabaMacho ?? config.avesPorJabaMacho ?? 7));
+  const [pgAvesH, setPgAvesH] = useState(() => String(openJornada?.pedidoGlobal?.avesPorJabaHembra ?? config.avesPorJabaHembra ?? 9));
+  const [savingPg, setSavingPg] = useState(false);
 
   // Config form
   const [empresa, setEmpresa] = useState(config.empresa);
@@ -296,7 +318,18 @@ export function AdminDashboardView({
 
       {/* SUBTAB 1: LIVE JORNADAS AUDIT */}
       {subTab === 'control' && (
-        <div className="glass-panel overflow-hidden rounded-2xl">
+        <div className="space-y-4">
+          {openJornada && (
+            <PedidoGlobalBoard
+              jornada={openJornada}
+              pesadas={allPesadas.filter((p) => p.jornadaId === openJornada.id)}
+              config={config}
+              isAdmin
+              onConfigureClick={() => setSubTab('programacion')}
+            />
+          )}
+
+          <div className="glass-panel overflow-hidden rounded-2xl">
           <div className="flex items-center justify-between border-b border-slate-800 bg-[#131b2c] px-4 py-3">
             <h2 className="flex items-center gap-2 font-display text-sm font-bold uppercase tracking-wider text-white">
               <Scale className="h-4 w-4 text-amber-400" />
@@ -402,6 +435,7 @@ export function AdminDashboardView({
               })}
             </div>
           )}
+          </div>
         </div>
       )}
 
@@ -410,14 +444,189 @@ export function AdminDashboardView({
         const curPed = openJornada
           ? allPedidos.filter((p) => p.jornadaId === openJornada.id && modalidadOf(p) === progModalidad)
           : [];
+        const openPesadas = openJornada ? allPesadas.filter((p) => p.jornadaId === openJornada.id) : [];
         const resumenPed = computePedidosResumen(curPed);
         const draftTotalM = clientes.reduce((a, c) => a + Math.max(0, Math.floor(Number(progDraft[c.id]?.macho) || 0)), 0);
         const draftTotalH = clientes.reduce((a, c) => a + Math.max(0, Math.floor(Number(progDraft[c.id]?.hembra) || 0)), 0);
         const draftTotal = draftTotalM + draftTotalH;
         const activeSede = sedes.find((s) => s.id === progSedeId) || sedes[0] || null;
 
+        const nTotalM = Math.max(0, Math.floor(Number(pgTotalM) || 0));
+        const nTotalH = Math.max(0, Math.floor(Number(pgTotalH) || 0));
+        const nVivoM = Math.min(nTotalM, Math.max(0, Math.floor(Number(pgVivoM) || 0)));
+        const nVivoH = Math.min(nTotalH, Math.max(0, Math.floor(Number(pgVivoH) || 0)));
+        const nAvesM = Math.max(1, Math.floor(Number(pgAvesM) || config.avesPorJabaMacho || 7));
+        const nAvesH = Math.max(1, Math.floor(Number(pgAvesH) || config.avesPorJabaHembra || 9));
+        const calcBenJabasM = Math.max(0, nTotalM - nVivoM);
+        const calcBenJabasH = Math.max(0, nTotalH - nVivoH);
+        const calcBenUndM = calcBenJabasM * nAvesM;
+        const calcBenUndH = calcBenJabasH * nAvesH;
+
+        const handleSaveGlobal = async (e: FormEvent) => {
+          e.preventDefault();
+          if (!openJornada) return;
+          setSavingPg(true);
+          try {
+            await onSavePedidoGlobal(openJornada.id, {
+              totalJabasMacho: nTotalM,
+              totalJabasHembra: nTotalH,
+              vivoJabasMacho: nVivoM,
+              vivoJabasHembra: nVivoH,
+              avesPorJabaMacho: nAvesM,
+              avesPorJabaHembra: nAvesH,
+            });
+          } finally {
+            setSavingPg(false);
+          }
+        };
+
         return (
           <div className="space-y-4">
+            {/* BLOQUE PRINCIPAL: PEDIDO GLOBAL DEL DÍA (SOLO ADMINISTRADOR) */}
+            <div className="glass-panel rounded-2xl border border-amber-400/35 p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="inline-block rounded-full bg-rose-500/20 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase text-rose-300">
+                    Solo Administrador
+                  </span>
+                  <h2 className="mt-1 font-display text-base font-extrabold text-white sm:text-lg">
+                    Pedido Global del Día (Vivo en Jabas → Beneficiado en Unidades)
+                  </h2>
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    Ingresa el total de jabas Macho/Hembra y cuántas van para despacho Vivo. El sistema calcula
+                    automáticamente las unidades de Beneficiado y va descontando en tiempo real con cada pesada.
+                  </p>
+                </div>
+              </div>
+
+              {openJornada ? (
+                <form onSubmit={handleSaveGlobal} className="mt-4 space-y-4">
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+                    <label className="block rounded-xl border border-sky-500/30 bg-[#0b101b] p-3">
+                      <span className="block font-mono text-[10px] font-bold uppercase text-sky-300">
+                        Total Jabas Macho
+                      </span>
+                      <input
+                        type="number"
+                        min="0"
+                        value={pgTotalM}
+                        onChange={(e) => setPgTotalM(e.target.value)}
+                        placeholder="Ej. 300"
+                        className="mt-1 w-full rounded-lg border border-slate-700 bg-[#121a2d] px-2.5 py-2 font-mono text-base font-bold text-white outline-none focus:border-sky-400"
+                      />
+                    </label>
+                    <label className="block rounded-xl border border-pink-500/30 bg-[#0b101b] p-3">
+                      <span className="block font-mono text-[10px] font-bold uppercase text-pink-300">
+                        Total Jabas Hembra
+                      </span>
+                      <input
+                        type="number"
+                        min="0"
+                        value={pgTotalH}
+                        onChange={(e) => setPgTotalH(e.target.value)}
+                        placeholder="Ej. 100"
+                        className="mt-1 w-full rounded-lg border border-slate-700 bg-[#121a2d] px-2.5 py-2 font-mono text-base font-bold text-white outline-none focus:border-pink-400"
+                      />
+                    </label>
+                    <label className="block rounded-xl border border-amber-500/35 bg-amber-500/5 p-3">
+                      <span className="block font-mono text-[10px] font-bold uppercase text-amber-300">
+                        Despacho Vivo Macho (j)
+                      </span>
+                      <input
+                        type="number"
+                        min="0"
+                        max={nTotalM || undefined}
+                        value={pgVivoM}
+                        onChange={(e) => setPgVivoM(e.target.value)}
+                        placeholder="Ej. 100"
+                        className="mt-1 w-full rounded-lg border border-amber-500/40 bg-[#121a2d] px-2.5 py-2 font-mono text-base font-bold text-amber-200 outline-none focus:border-amber-400"
+                      />
+                    </label>
+                    <label className="block rounded-xl border border-amber-500/35 bg-amber-500/5 p-3">
+                      <span className="block font-mono text-[10px] font-bold uppercase text-amber-300">
+                        Despacho Vivo Hembra (j)
+                      </span>
+                      <input
+                        type="number"
+                        min="0"
+                        max={nTotalH || undefined}
+                        value={pgVivoH}
+                        onChange={(e) => setPgVivoH(e.target.value)}
+                        placeholder="Ej. 50"
+                        className="mt-1 w-full rounded-lg border border-amber-500/40 bg-[#121a2d] px-2.5 py-2 font-mono text-base font-bold text-amber-200 outline-none focus:border-amber-400"
+                      />
+                    </label>
+                    <label className="block rounded-xl border border-slate-800 bg-[#0b101b] p-3">
+                      <span className="block font-mono text-[10px] font-bold uppercase text-slate-400">
+                        Aves/Jaba Macho
+                      </span>
+                      <input
+                        type="number"
+                        min="1"
+                        value={pgAvesM}
+                        onChange={(e) => setPgAvesM(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-slate-700 bg-[#121a2d] px-2.5 py-2 font-mono text-base font-bold text-slate-200 outline-none focus:border-sky-400"
+                      />
+                    </label>
+                    <label className="block rounded-xl border border-slate-800 bg-[#0b101b] p-3">
+                      <span className="block font-mono text-[10px] font-bold uppercase text-slate-400">
+                        Aves/Jaba Hembra
+                      </span>
+                      <input
+                        type="number"
+                        min="1"
+                        value={pgAvesH}
+                        onChange={(e) => setPgAvesH(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-slate-700 bg-[#121a2d] px-2.5 py-2 font-mono text-base font-bold text-slate-200 outline-none focus:border-pink-400"
+                      />
+                    </label>
+                  </div>
+
+                  {/* Vista previa del cálculo automático Vivo vs Beneficiado */}
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 font-mono text-xs">
+                      <p className="text-[10px] font-bold uppercase text-amber-300">Para Despacho VIVO</p>
+                      <p className="mt-1 text-sm font-extrabold text-white">
+                        {fmtInt(nVivoM)} jabas Macho · {fmtInt(nVivoH)} jabas Hembra
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 font-mono text-xs">
+                      <p className="text-[10px] font-bold uppercase text-emerald-300">
+                        Queda Automático para BENEFICIADO
+                      </p>
+                      <p className="mt-1 text-sm font-extrabold text-emerald-200">
+                        {fmtInt(calcBenUndM)} und. Macho ({calcBenJabasM}j × {nAvesM}) · {fmtInt(calcBenUndH)} und. Hembra ({calcBenJabasH}j × {nAvesH})
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={savingPg || (nTotalM === 0 && nTotalH === 0)}
+                      className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-400 to-amber-400 px-5 py-2.5 text-xs font-extrabold text-slate-950 shadow-lg hover:brightness-110 disabled:opacity-40"
+                    >
+                      <Save className="h-4 w-4" />
+                      {savingPg ? 'Guardando...' : 'Guardar Pedido Global en Vivo'}
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <p className="mt-3 text-xs text-amber-200">
+                  Abre primero una jornada abajo para cargar el Pedido Global del día.
+                </p>
+              )}
+            </div>
+
+            {openJornada && (
+              <PedidoGlobalBoard
+                jornada={openJornada}
+                pesadas={openPesadas}
+                config={config}
+                isAdmin
+              />
+            )}
+
             <div className="glass-panel rounded-2xl p-4 sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>

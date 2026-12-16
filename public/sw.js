@@ -1,4 +1,4 @@
-const CACHE = 'grupo-enriquez-v3.1.0';
+const CACHE = 'grupo-enriquez-v3.2.0';
 const CORE_ASSETS = [
   '/',
   '/index.html',

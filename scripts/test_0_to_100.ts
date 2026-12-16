@@ -4,11 +4,13 @@ import {
   computeBeneficiadoResumen,
   computeDevolucionesResumen,
   computeJabasSaldo,
+  computePedidoGlobalAvance,
   computePedidosResumen,
   computePesadasPorCamion,
   computePesadasPorCliente,
   computePesadasPorClienteCamion,
   computeStockSummary,
+  extractHora,
 } from '../src/utils/calculations';
 import { buildEnriquezWorkbook } from '../src/utils/excelExport';
 import {
@@ -317,22 +319,157 @@ async function runUnitAndFlowTests() {
   assert.equal(dorado.saldo, 3, 'Saldo pendiente Pollería El Dorado = 3 jabas');
   console.log('  [OK] Control y saldo de Jabas por cliente');
 
-  // 6. Exportación Excel 7 hojas
+  // 6. Caso exacto de Andreeu: Pedido Global (Vivo Jabas -> Beneficiado Unidades + Descuento en vivo)
+  const jornadaGlobal: Jornada = {
+    ...jornada,
+    pedidoGlobal: {
+      totalJabasMacho: 300,
+      totalJabasHembra: 100,
+      vivoJabasMacho: 100,
+      vivoJabasHembra: 50,
+      avesPorJabaMacho: 7,
+      avesPorJabaHembra: 9,
+      actualizadoEn: '2026/12/15 20:00:00',
+      actualizadoPor: 'Administrador General',
+    },
+  };
+  const pesadasAndreeu: PesadaItem[] = [
+    {
+      id: 'pa-1',
+      jornadaId: jornada.id,
+      clienteId: 'cli-pedrito',
+      clienteNombre: 'Pedrito',
+      origenId: 'ori-1',
+      origenPlaca: 'PLANTA',
+      modalidad: 'VIVO',
+      esAdicional: false,
+      producto: 'MACHO',
+      jabas: 30,
+      aves: 210,
+      taraJaba: 7,
+      taraTotal: 210,
+      pesoBruto: 840,
+      pesoNeto: 630,
+      pesoPromedio: 3,
+      pesadorUid: 'u1',
+      pesadorNombre: 'Pesador 01',
+      fechaHora: '15/12 06:15:22',
+      creadoMs: 100,
+    },
+    {
+      id: 'pa-2',
+      jornadaId: jornada.id,
+      clienteId: 'cli-pedrito',
+      clienteNombre: 'Pedrito',
+      origenId: 'ori-1',
+      origenPlaca: 'PLANTA',
+      modalidad: 'VIVO',
+      esAdicional: false,
+      producto: 'HEMBRA',
+      jabas: 10,
+      aves: 90,
+      taraJaba: 7,
+      taraTotal: 70,
+      pesoBruto: 290,
+      pesoNeto: 220,
+      pesoPromedio: 2.444,
+      pesadorUid: 'u1',
+      pesadorNombre: 'Pesador 01',
+      fechaHora: '15/12 06:22:10',
+      creadoMs: 200,
+    },
+    {
+      id: 'pa-3',
+      jornadaId: jornada.id,
+      clienteId: 'cli-maria',
+      clienteNombre: 'Avícola María',
+      origenId: 'ori-1',
+      origenPlaca: 'PLANTA',
+      modalidad: 'BENEFICIADO',
+      esAdicional: true,
+      producto: 'MACHO',
+      jabas: 20,
+      aves: 140,
+      taraJaba: 2.5,
+      taraTotal: 50,
+      pesoBruto: 430,
+      pesoNetoBase: 380,
+      aumentoPorPolloKg: 0.2,
+      aumentoTotalKg: 28,
+      pesoNeto: 408,
+      pesoPromedio: 2.914,
+      pesadorUid: 'u1',
+      pesadorNombre: 'Pesador 01',
+      fechaHora: '15/12 06:40:05',
+      creadoMs: 300,
+    },
+    {
+      id: 'pa-4',
+      jornadaId: jornada.id,
+      clienteId: 'cli-maria',
+      clienteNombre: 'Avícola María',
+      origenId: 'ori-1',
+      origenPlaca: 'PLANTA',
+      modalidad: 'BENEFICIADO',
+      esAdicional: false,
+      producto: 'HEMBRA',
+      jabas: 5,
+      aves: 45,
+      taraJaba: 2.5,
+      taraTotal: 12.5,
+      pesoBruto: 120,
+      pesoNetoBase: 107.5,
+      aumentoPorPolloKg: 0.2,
+      aumentoTotalKg: 9,
+      pesoNeto: 116.5,
+      pesoPromedio: 2.589,
+      pesadorUid: 'u1',
+      pesadorNombre: 'Pesador 01',
+      fechaHora: '15/12 06:48:33',
+      creadoMs: 400,
+    },
+  ];
+  const avG = computePedidoGlobalAvance(jornadaGlobal, pesadasAndreeu, DEFAULT_CONFIG);
+  assert.equal(avG.configured, true, 'Pedido Global debe estar configurado');
+  assert.equal(avG.vivo.machoProgJabas, 100, 'Vivo Macho programado = 100 jabas');
+  assert.equal(avG.vivo.hembraProgJabas, 50, 'Vivo Hembra programado = 50 jabas');
+  assert.equal(avG.beneficiado.machoProgUnd, 1400, 'Beneficiado Macho = (300-100)*7 = 1400 und');
+  assert.equal(avG.beneficiado.hembraProgUnd, 450, 'Beneficiado Hembra = (100-50)*9 = 450 und');
+  assert.equal(avG.vivo.machoDespJabas, 30, 'Pedrito despachó 30 jabas Macho Vivo');
+  assert.equal(avG.vivo.machoRestJabas, 70, 'Quedan 70 jabas Macho Vivo');
+  assert.equal(avG.vivo.hembraDespJabas, 10, 'Pedrito despachó 10 jabas Hembra Vivo');
+  assert.equal(avG.vivo.hembraRestJabas, 40, 'Quedan 40 jabas Hembra Vivo');
+  assert.equal(avG.beneficiado.machoDespUnd, 140, 'Despachado Beneficiado Macho = 140 und');
+  assert.equal(avG.beneficiado.machoRestUnd, 1260, 'Quedan 1260 und Beneficiado Macho');
+  assert.equal(avG.beneficiado.hembraDespUnd, 45, 'Despachado Beneficiado Hembra = 45 und');
+  assert.equal(avG.beneficiado.hembraRestUnd, 405, 'Quedan 405 und Beneficiado Hembra');
+  assert.equal(extractHora('15/12 06:15:22'), '06:15:22', 'extractHora debe extraer HH:mm:ss exacto');
+  console.log('  [OK] Pedido Global (300M/100H -> 100M/50H Vivo + 1400M/450H Benef. -> descuentos en vivo exactos)');
+
+  // 7. Exportación Excel 7 hojas (con Pedido Global y columna Hora explícita)
   const { workbook, fileName, summaryText } = buildEnriquezWorkbook({
-    jornada,
+    jornada: jornadaGlobal,
     config: DEFAULT_CONFIG,
     stocks,
     pedidos,
-    pesadas,
+    pesadas: [...pesadas, ...pesadasAndreeu],
     devoluciones,
     jabasMovs,
   });
   assert.equal(workbook.SheetNames.length, 7, 'El Excel debe tener exactamente 7 hojas');
   assert.ok(fileName.startsWith('GrupoEnriquez_Jornada_'), 'Archivo Excel debe llevar nombre GrupoEnriquez');
   assert.ok(!/cartuja/i.test(fileName + summaryText), 'No debe existir ninguna mención a Cartuja en Excel/resumen');
+  const pesSheetRows = XLSX.utils.sheet_to_json(workbook.Sheets['Detalle_Pesadas'], { header: 1 }) as string[][];
+  assert.equal(pesSheetRows[0][2], 'Hora', 'Hoja Detalle_Pesadas debe tener columna explícita Hora');
+  assert.equal(pesSheetRows[pesSheetRows.length - 1][2], '06:48:33', 'Debe reportar la hora exacta en Detalle_Pesadas');
+  const resSheetRows = XLSX.utils.sheet_to_json(workbook.Sheets['Resumen_Jornada'], { header: 1 }) as string[][];
+  assert.ok(
+    resSheetRows.some((r) => String(r[0] || '').includes('PEDIDO GLOBAL')),
+    'Hoja Resumen_Jornada debe incluir bloque PEDIDO GLOBAL',
+  );
   const buf = XLSX.write(workbook, { bookType: 'xlsx', type: 'buffer' });
   assert.ok(buf.byteLength > 5000, 'Buffer XLSX generado válido');
-  console.log(`  [OK] Excel 7 hojas generado (${fileName}, ${buf.byteLength} bytes): ${workbook.SheetNames.join(', ')}`);
+  console.log(`  [OK] Excel 7 hojas generado con Pedido Global y Hora (${fileName}, ${buf.byteLength} bytes): ${workbook.SheetNames.join(', ')}`);
 }
 
 async function runLiveHttpTests() {
@@ -349,7 +486,7 @@ async function runLiveHttpTests() {
     { url: 'https://app-grupo-enriquez.web.app/admin', label: 'App Panel Admin Route', expect: ['Grupo Enriquez'] },
     { url: 'https://app-grupo-enriquez.web.app/manifest.webmanifest', label: 'PWA Manifest Planta', expect: ['Grupo Enriquez'] },
     { url: 'https://app-grupo-enriquez.web.app/manifest-admin.webmanifest', label: 'PWA Manifest Admin', expect: ['Enriquez Admin'] },
-    { url: 'https://app-grupo-enriquez.web.app/sw.js', label: 'Service Worker v3.1.0', expect: ['grupo-enriquez-v3.1.0'] },
+    { url: 'https://app-grupo-enriquez.web.app/sw.js', label: 'Service Worker v3.2.0', expect: ['grupo-enriquez-v3.2.0'] },
   ];
 
   for (const item of urls) {

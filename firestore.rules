@@ -33,44 +33,48 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Catálogos maestros (Pesadores, Sedes, Clientes, Orígenes/Camiones)
+    // Catálogos maestros (solo el Administrador puede crear/editar/eliminar)
     match /sedes/{id} {
       allow read: if isSignedIn();
-      allow write: if isSignedIn();
+      allow write: if isAdmin();
     }
     match /clientes/{id} {
       allow read: if isSignedIn();
-      allow write: if isSignedIn();
+      allow write: if isAdmin();
     }
     match /origenes/{id} {
       allow read: if isSignedIn();
-      allow write: if isSignedIn();
+      allow write: if isAdmin();
     }
 
-    // Operación diaria: Jornadas, Stock, Pedidos, Pesadas, Devoluciones, Jabas
+    // Operación diaria:
+    // - Jornadas, Stock, Pedidos (programados/globales) y Jabas: SOLO el Administrador crea/edita/elimina.
+    // - Pesadas (incluyendo adicionales con "+ Agregar") y Devoluciones: Pesador puede crear/leer; solo Admin elimina.
     match /jornadas/{id} {
       allow read: if isSignedIn();
-      allow write: if isSignedIn();
+      allow write: if isAdmin();
     }
     match /stocks/{id} {
       allow read: if isSignedIn();
-      allow write: if isSignedIn();
+      allow write: if isAdmin();
     }
     match /pedidos/{id} {
       allow read: if isSignedIn();
-      allow write: if isSignedIn();
+      allow write: if isAdmin();
     }
     match /pesadas/{id} {
       allow read: if isSignedIn();
-      allow write: if isSignedIn();
+      allow create, update: if isSignedIn();
+      allow delete: if isAdmin();
     }
     match /devoluciones/{id} {
       allow read: if isSignedIn();
-      allow write: if isSignedIn();
+      allow create, update: if isSignedIn();
+      allow delete: if isAdmin();
     }
     match /jabas_movimientos/{id} {
       allow read: if isSignedIn();
-      allow write: if isSignedIn();
+      allow write: if isAdmin();
     }
   }
 }

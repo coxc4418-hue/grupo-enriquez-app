@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   AlertTriangle,
   Bird,
+  Clock,
   Download,
   FileSpreadsheet,
   Mail,
@@ -27,20 +28,24 @@ import {
   computePesadasPorCliente,
   computePesadasPorClienteCamion,
   computeStockSummary,
+  extractHora,
   fmtInt,
   fmtNum,
   modalidadOf,
 } from '../utils/calculations';
+import { PedidoGlobalBoard } from './PedidoGlobalBoard';
 
 interface JornadaResumenViewProps {
   jornada: Jornada | null;
   config: AppConfig;
+  isAdmin?: boolean;
   stocks: StockIngreso[];
   pedidos: PedidoItem[];
   pesadas: PesadaItem[];
   devoluciones: DevolucionItem[];
   jabasMovs: JabaMovimiento[];
   onGoJornadas: () => void;
+  onGoAdminProgramacion?: () => void;
   onDownloadExcel: () => void;
   onSendExcelEmail: () => void;
 }
@@ -48,11 +53,13 @@ interface JornadaResumenViewProps {
 export function JornadaResumenView({
   jornada,
   config,
+  isAdmin = true,
   stocks,
   pedidos,
   pesadas,
   devoluciones,
   onGoJornadas,
+  onGoAdminProgramacion,
   onDownloadExcel,
   onSendExcelEmail,
 }: JornadaResumenViewProps) {
@@ -66,16 +73,19 @@ export function JornadaResumenView({
           No hay una jornada seleccionada ni abierta
         </h2>
         <p className="mx-auto mt-2 max-w-md text-xs text-slate-400">
-          Para iniciar el control de stock, pedidos, pesadas y devoluciones, primero abre una nueva
-          jornada operativa (o explora una jornada anterior).
+          {isAdmin
+            ? 'Para iniciar el control de stock, pedidos, pesadas y devoluciones, primero abre una nueva jornada operativa (o explora una jornada anterior).'
+            : 'El Administrador aún no ha abierto una jornada. Apenas la abra, verás aquí el Pedido Global y el detalle en tiempo real.'}
         </p>
-        <button
-          type="button"
-          onClick={onGoJornadas}
-          className="mt-5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 px-5 py-2.5 text-xs font-extrabold text-slate-950 shadow-lg hover:brightness-110"
-        >
-          Ir a Gestión de Jornadas
-        </button>
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={onGoJornadas}
+            className="mt-5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 px-5 py-2.5 text-xs font-extrabold text-slate-950 shadow-lg hover:brightness-110"
+          >
+            Ir a Gestión de Jornadas
+          </button>
+        )}
       </div>
     );
   }
@@ -247,6 +257,85 @@ export function JornadaResumenView({
           </div>
         </div>
       </div>
+
+      {/* TABLERO CENTRAL DEL PEDIDO GLOBAL (VIVO JABAS + BENEFICIADO UNIDADES) */}
+      <PedidoGlobalBoard
+        jornada={jornada}
+        pesadas={pesadas}
+        config={config}
+        isAdmin={isAdmin}
+        onConfigureClick={onGoAdminProgramacion}
+      />
+
+      {/* DETALLE CRONOLÓGICO DE PESADAS CON HORA EXACTA */}
+      {fPesadas.length > 0 && (
+        <div className="glass-panel min-w-0 overflow-hidden rounded-2xl border border-amber-400/25">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-[#131b2c] px-4 py-3">
+            <h2 className="flex items-center gap-2 font-display text-xs font-bold uppercase tracking-wider text-amber-300 sm:text-sm">
+              <Clock className="h-4 w-4" />
+              Detalle de Pesadas con Hora ({fPesadas.length})
+            </h2>
+            <span className="font-mono text-[10px] text-slate-400">Hora oficial Perú (HH:mm:ss)</span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left font-mono text-xs">
+              <thead>
+                <tr className="border-b border-slate-800 bg-[#0c1220] text-[10px] uppercase text-slate-400">
+                  <th className="px-3 py-2 text-amber-300">Hora</th>
+                  <th className="px-3 py-2">Cliente</th>
+                  <th className="px-3 py-2">Modalidad</th>
+                  <th className="px-3 py-2">Prod.</th>
+                  <th className="px-3 py-2 text-right">Jabas</th>
+                  <th className="px-3 py-2 text-right">Und.</th>
+                  <th className="px-3 py-2 text-right">Bruto</th>
+                  <th className="px-3 py-2 text-right text-emerald-400">P. Final</th>
+                  <th className="px-3 py-2">Pesador</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/70">
+                {[...fPesadas]
+                  .sort((a, b) => b.creadoMs - a.creadoMs)
+                  .map((p) => (
+                    <tr key={p.id} className="hover:bg-slate-800/30">
+                      <td className="whitespace-nowrap px-3 py-2 font-bold text-amber-300">
+                        {extractHora(p.fechaHora)}
+                      </td>
+                      <td className="px-3 py-2 font-sans font-semibold text-white">
+                        {p.clienteNombre}
+                        {p.esAdicional && (
+                          <span className="ml-1.5 rounded bg-violet-500/25 px-1.5 py-0.5 font-mono text-[9px] font-bold text-violet-200">
+                            ADIC.
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2">
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                            modalidadOf(p) === 'BENEFICIADO'
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : 'bg-amber-500/20 text-amber-300'
+                          }`}
+                        >
+                          {modalidadOf(p)}
+                        </span>
+                      </td>
+                      <td className={`px-3 py-2 font-bold ${p.producto === 'MACHO' ? 'text-sky-300' : 'text-pink-300'}`}>
+                        {p.producto}
+                      </td>
+                      <td className="px-3 py-2 text-right">{fmtInt(p.jabas)}</td>
+                      <td className="px-3 py-2 text-right">{fmtInt(p.aves)}</td>
+                      <td className="px-3 py-2 text-right text-slate-300">{fmtNum(p.pesoBruto, 1)}</td>
+                      <td className="px-3 py-2 text-right font-bold text-emerald-400">
+                        {fmtNum(p.pesoNeto, 1)} kg
+                      </td>
+                      <td className="px-3 py-2 font-sans text-slate-400">{p.pesadorNombre}</td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* BENEFICIADO DEDICATED SUMMARY (Tara + Aumento 200g/pollo - Descuentos) */}
       {benSum.rows.length > 0 && modFilter !== 'VIVO' && (

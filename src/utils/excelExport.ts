@@ -12,11 +12,14 @@ import {
   computeBeneficiadoResumen,
   computeDevolucionesResumen,
   computeJabasSaldo,
+  computePedidoGlobalAvance,
   computePedidosResumen,
   computePesadasPorCamion,
   computePesadasPorCliente,
   computePesadasPorClienteCamion,
   computeStockSummary,
+  extractFecha,
+  extractHora,
   modalidadOf,
 } from './calculations';
 
@@ -39,6 +42,7 @@ export function buildEnriquezWorkbook(input: ExportBundleInput): {
   const wb = XLSX.utils.book_new();
 
   const stockSum = computeStockSummary(stocks, pesadas);
+  const pedGlobal = computePedidoGlobalAvance(jornada, pesadas, config);
   const pedSum = computePedidosResumen(pedidos);
   const pesCli = computePesadasPorCliente(pesadas);
   const pesCliCam = computePesadasPorClienteCamion(pesadas);
@@ -47,7 +51,51 @@ export function buildEnriquezWorkbook(input: ExportBundleInput): {
   const benSum = computeBeneficiadoResumen(pesadas, devoluciones);
   const jabasSaldo = computeJabasSaldo(pesadas, jabasMovs);
 
-  // SHEET 1: RESUMEN GENERAL (Vivo + Beneficiado + Programado vs Adicional)
+  const pedidoGlobalRows: (string | number)[][] = pedGlobal.configured
+    ? [
+        ['0. PEDIDO GLOBAL DEL DÍA (VIVO EN JABAS + BENEFICIADO EN UNIDADES)'],
+        ['Categoría', 'Producto', 'Total Ingresado', 'Programado', 'Despachado', 'Restante', 'Unidad'],
+        [
+          'POLLO VIVO',
+          'Macho',
+          `${pedGlobal.totalJabasMacho} j total`,
+          pedGlobal.vivo.machoProgJabas,
+          pedGlobal.vivo.machoDespJabas,
+          pedGlobal.vivo.machoRestJabas,
+          'Jabas',
+        ],
+        [
+          'POLLO VIVO',
+          'Hembra',
+          `${pedGlobal.totalJabasHembra} j total`,
+          pedGlobal.vivo.hembraProgJabas,
+          pedGlobal.vivo.hembraDespJabas,
+          pedGlobal.vivo.hembraRestJabas,
+          'Jabas',
+        ],
+        [
+          'POLLO BENEFICIADO',
+          `Macho (${pedGlobal.beneficiado.machoJabasAsignadas}j × ${pedGlobal.avesPorJabaMacho})`,
+          `${pedGlobal.beneficiado.machoJabasAsignadas} j`,
+          pedGlobal.beneficiado.machoProgUnd,
+          pedGlobal.beneficiado.machoDespUnd,
+          pedGlobal.beneficiado.machoRestUnd,
+          'Unidades',
+        ],
+        [
+          'POLLO BENEFICIADO',
+          `Hembra (${pedGlobal.beneficiado.hembraJabasAsignadas}j × ${pedGlobal.avesPorJabaHembra})`,
+          `${pedGlobal.beneficiado.hembraJabasAsignadas} j`,
+          pedGlobal.beneficiado.hembraProgUnd,
+          pedGlobal.beneficiado.hembraDespUnd,
+          pedGlobal.beneficiado.hembraRestUnd,
+          'Unidades',
+        ],
+        [],
+      ]
+    : [];
+
+  // SHEET 1: RESUMEN GENERAL (Pedido Global + Vivo + Beneficiado + Programado vs Adicional)
   const resumenRows: (string | number)[][] = [
     [config.empresa || 'Grupo Enriquez · Distribución de Aves'],
     ['Jornada', jornada.codigo, 'Sede', jornada.sedeNombre],
@@ -55,6 +103,7 @@ export function buildEnriquezWorkbook(input: ExportBundleInput): {
     ['Fecha Registro', jornada.fechaRegistro, 'Pesador', jornada.pesadorNombre],
     ['Estado', jornada.estado === 'A' ? 'ABIERTA (A)' : 'CERRADA (C)', 'Aumento Beneficiado', `+${Math.round((config.aumentoBeneficiadoPorPolloKg ?? 0.2) * 1000)}g / pollo`],
     [],
+    ...pedidoGlobalRows,
     ['1. STOCKS AVES (JABAS Y AVES)'],
     ['Origen / Camión', 'Macho Jabas', 'Macho Aves', 'Hembra Jabas', 'Hembra Aves', 'Total Jabas', 'Total Aves'],
     ...stockSum.rows.map((r) => [
@@ -195,16 +244,17 @@ export function buildEnriquezWorkbook(input: ExportBundleInput): {
   wsBen['!cols'] = Array(10).fill({ wch: 17 });
   XLSX.utils.book_append_sheet(wb, wsBen, 'Beneficiado_Resumen');
 
-  // SHEET 3: DETALLE DE PESADAS
+  // SHEET 3: DETALLE DE PESADAS (con Fecha y Hora explícitas)
   const sortedPesadas = [...pesadas].sort((a, b) => a.creadoMs - b.creadoMs);
   const wsPesadas = XLSX.utils.aoa_to_sheet([
-    ['N°', 'Fecha/Hora', 'Modalidad', 'Tipo', 'Cliente', 'Camión/Origen', 'Producto', 'Jabas', 'Aves/Und', 'P. Bruto (kg)', 'Tara (kg)', 'Neto Base (kg)', '+Aumento (kg)', 'P. Final (kg)', 'P. Prom (kg)', 'Pesador'],
+    ['N°', 'Fecha', 'Hora', 'Modalidad', 'Tipo', 'Cliente', 'Camión/Origen', 'Producto', 'Jabas', 'Aves/Und', 'P. Bruto (kg)', 'Tara (kg)', 'Neto Base (kg)', '+Aumento (kg)', 'P. Final (kg)', 'P. Prom (kg)', 'Pesador'],
     ...sortedPesadas.map((p, idx) => {
       const aum = p.aumentoTotalKg ?? 0;
       const base = p.pesoNetoBase ?? Math.max(0, p.pesoNeto - aum);
       return [
         String(idx + 1).padStart(2, '0'),
-        p.fechaHora,
+        extractFecha(p.fechaHora),
+        extractHora(p.fechaHora),
         modalidadOf(p),
         p.esAdicional ? 'ADICIONAL' : 'PROGRAMADO',
         p.clienteNombre,
@@ -222,13 +272,33 @@ export function buildEnriquezWorkbook(input: ExportBundleInput): {
       ];
     }),
   ]);
+  wsPesadas['!cols'] = [
+    { wch: 6 },
+    { wch: 10 },
+    { wch: 11 },
+    { wch: 13 },
+    { wch: 13 },
+    { wch: 24 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 8 },
+    { wch: 10 },
+    { wch: 13 },
+    { wch: 10 },
+    { wch: 13 },
+    { wch: 13 },
+    { wch: 13 },
+    { wch: 12 },
+    { wch: 18 },
+  ];
   XLSX.utils.book_append_sheet(wb, wsPesadas, 'Detalle_Pesadas');
 
   // SHEET 4: STOCK INGRESOS
   const wsStock = XLSX.utils.aoa_to_sheet([
-    ['Fecha/Hora', 'Modalidad', 'Camión/Origen', 'Producto', 'Aves/Jaba', 'Jabas', 'Aves', 'Peso Bruto (kg)', 'Pesador'],
+    ['Fecha', 'Hora', 'Modalidad', 'Camión/Origen', 'Producto', 'Aves/Jaba', 'Jabas', 'Aves', 'Peso Bruto (kg)', 'Pesador'],
     ...stocks.map((s) => [
-      s.creadoEn,
+      extractFecha(s.creadoEn),
+      extractHora(s.creadoEn),
       modalidadOf(s),
       s.origenPlaca,
       s.producto === 'MACHO' ? 'POLLO MACHO' : 'POLLO HEMBRA',
@@ -243,9 +313,10 @@ export function buildEnriquezWorkbook(input: ExportBundleInput): {
 
   // SHEET 5: PEDIDOS (PROGRAMADO VS ADICIONAL)
   const wsPedidos = XLSX.utils.aoa_to_sheet([
-    ['Fecha/Hora', 'Modalidad', 'Tipo Pedido', 'Cliente', 'Producto', 'Jabas Pedidas', 'Registrado Por'],
+    ['Fecha', 'Hora', 'Modalidad', 'Tipo Pedido', 'Cliente', 'Producto', 'Jabas Pedidas', 'Registrado Por'],
     ...pedidos.map((p) => [
-      p.creadoEn,
+      extractFecha(p.creadoEn),
+      extractHora(p.creadoEn),
       modalidadOf(p),
       p.tipoPedido === 'ADICIONAL' ? 'ADICIONAL' : 'PROGRAMADO',
       p.clienteNombre,
@@ -256,11 +327,13 @@ export function buildEnriquezWorkbook(input: ExportBundleInput): {
   ]);
   XLSX.utils.book_append_sheet(wb, wsPedidos, 'Pedidos');
 
-  // SHEET 6: DEVOLUCIONES / DESCUENTOS
+  // SHEET 6: DEVOLUCIONES / DESCUENTOS (con Fecha y Hora explícitas)
+  const sortedDevs = [...devoluciones].sort((a, b) => a.creadoMs - b.creadoMs);
   const wsDev = XLSX.utils.aoa_to_sheet([
-    ['Fecha/Hora', 'Modalidad', 'Cliente', 'Camión', 'Producto', 'Motivo', 'Detalle', 'Jabas', 'Aves/Und', 'P. Bruto', 'Tara', 'Descuento Neto (kg)', 'Pesador'],
-    ...devoluciones.map((d) => [
-      d.fechaHora,
+    ['Fecha', 'Hora', 'Modalidad', 'Cliente', 'Camión', 'Producto', 'Motivo', 'Detalle', 'Jabas', 'Aves/Und', 'P. Bruto', 'Tara', 'Descuento Neto (kg)', 'Pesador'],
+    ...sortedDevs.map((d) => [
+      extractFecha(d.fechaHora),
+      extractHora(d.fechaHora),
       modalidadOf(d),
       d.clienteNombre,
       d.origenPlaca,

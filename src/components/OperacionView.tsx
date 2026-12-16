@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ChevronDown,
   ClipboardList,
+  Clock,
   Eye,
   PackagePlus,
   Scale,
@@ -27,13 +28,15 @@ import {
   type StockIngreso,
   type TipoPedido,
 } from '../types/enriquez';
-import { computeClienteAvance, fmtInt, fmtNum, modalidadOf } from '../utils/calculations';
+import { computeClienteAvance, extractFecha, extractHora, fmtInt, fmtNum, modalidadOf } from '../utils/calculations';
+import { PedidoGlobalBoard } from './PedidoGlobalBoard';
 import { TactileNumpad } from './TactileNumpad';
 
 export type OperacionTab = 'stock' | 'pedidos' | 'pesada' | 'devolucion';
 
 interface OperacionViewProps {
   mode: OperacionTab;
+  isAdmin: boolean;
   jornada: Jornada | null;
   config: AppConfig;
   clientes: Cliente[];
@@ -44,6 +47,7 @@ interface OperacionViewProps {
   devoluciones: DevolucionItem[];
   onGoCatalogos: () => void;
   onGoJornadas: () => void;
+  onGoAdminProgramacion?: () => void;
   onAddStock: (data: {
     origenId: string;
     origenPlaca: string;
@@ -99,6 +103,7 @@ interface OperacionViewProps {
 export function OperacionView(props: OperacionViewProps) {
   const {
     mode,
+    isAdmin,
     jornada,
     config,
     clientes,
@@ -109,6 +114,7 @@ export function OperacionView(props: OperacionViewProps) {
     devoluciones,
     onGoCatalogos,
     onGoJornadas,
+    onGoAdminProgramacion,
     onNotify,
   } = props;
 
@@ -238,18 +244,22 @@ export function OperacionView(props: OperacionViewProps) {
       <div className="glass-panel rounded-2xl p-10 text-center">
         <AlertTriangle className="mx-auto h-11 w-11 text-amber-400" />
         <h2 className="mt-3 font-display text-xl font-bold text-white">
-          Abre una jornada para registrar operaciones
+          {isAdmin ? 'Abre una jornada para registrar operaciones' : 'Esperando apertura de jornada'}
         </h2>
         <p className="mt-1 text-xs text-slate-400">
-          El sistema requiere una jornada abierta para registrar Stock, Pedidos, Pesadas o Devoluciones.
+          {isAdmin
+            ? 'El sistema requiere una jornada abierta para registrar Stock, Pedidos, Pesadas o Devoluciones.'
+            : 'El Administrador debe abrir la jornada del día y cargar el Pedido Global para comenzar a pesar.'}
         </p>
-        <button
-          type="button"
-          onClick={onGoJornadas}
-          className="mt-4 rounded-xl bg-amber-400 px-5 py-2.5 text-xs font-extrabold text-slate-950"
-        >
-          Abrir Jornada
-        </button>
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={onGoJornadas}
+            className="mt-4 rounded-xl bg-amber-400 px-5 py-2.5 text-xs font-extrabold text-slate-950"
+          >
+            Abrir Jornada
+          </button>
+        )}
       </div>
     );
   }
@@ -314,8 +324,13 @@ export function OperacionView(props: OperacionViewProps) {
         });
         setJabasStr('');
       } else if (mode === 'pesada') {
-        if (!selectedCliente || !selectedOrigen) {
-          onNotify('Selecciona Cliente y Camión/Origen antes de pesar.');
+        const effOrigen = selectedOrigen || origenes[0] || { id: 'ori-planta', placa: 'PLANTA', activo: true };
+        if (!selectedCliente) {
+          onNotify('Selecciona un Cliente antes de pesar.');
+          return;
+        }
+        if (isAdmin && !selectedOrigen && origenes.length > 0) {
+          onNotify('Selecciona Camión/Origen antes de pesar.');
           return;
         }
         if (jabasNum <= 0 || avesNum <= 0 || pesoBrutoNum <= taraTotal) {
@@ -325,8 +340,8 @@ export function OperacionView(props: OperacionViewProps) {
         await props.onAddPesada({
           clienteId: selectedCliente.id,
           clienteNombre: selectedCliente.nombre,
-          origenId: selectedOrigen.id,
-          origenPlaca: selectedOrigen.placa,
+          origenId: effOrigen.id,
+          origenPlaca: effOrigen.placa,
           modalidad,
           esAdicional,
           producto,
@@ -339,8 +354,9 @@ export function OperacionView(props: OperacionViewProps) {
         setPesoBrutoStr('');
         setActiveField('pesoBruto');
       } else if (mode === 'devolucion') {
-        if (!selectedCliente || !selectedOrigen) {
-          onNotify('Selecciona Cliente y Camión/Origen.');
+        const effOrigen = selectedOrigen || origenes[0] || { id: 'ori-planta', placa: 'PLANTA', activo: true };
+        if (!selectedCliente) {
+          onNotify('Selecciona un Cliente.');
           return;
         }
         if (pesoBrutoNum <= 0 || pesoNetoBase <= 0) {
@@ -350,8 +366,8 @@ export function OperacionView(props: OperacionViewProps) {
         await props.onAddDevolucion({
           clienteId: selectedCliente.id,
           clienteNombre: selectedCliente.nombre,
-          origenId: selectedOrigen.id,
-          origenPlaca: selectedOrigen.placa,
+          origenId: effOrigen.id,
+          origenPlaca: effOrigen.placa,
           modalidad,
           producto,
           jabas: jabasNum,
@@ -371,7 +387,7 @@ export function OperacionView(props: OperacionViewProps) {
   };
 
   const needsClientes = mode !== 'stock';
-  const needsOrigenes = mode !== 'pedidos';
+  const needsOrigenes = isAdmin ? mode !== 'pedidos' : false;
 
   return (
     <section className="space-y-4">
@@ -419,22 +435,42 @@ export function OperacionView(props: OperacionViewProps) {
         </div>
       </div>
 
+      {/* Tablero Central de Pedido Global y Avance en Vivo */}
+      {mode === 'pesada' && (
+        <PedidoGlobalBoard
+          jornada={jornada}
+          pesadas={pesadas}
+          config={config}
+          compact
+          isAdmin={isAdmin}
+          onConfigureClick={onGoAdminProgramacion}
+        />
+      )}
+
       {/* Missing catalogs warning */}
       {((needsClientes && clientes.length === 0) || (needsOrigenes && origenes.length === 0)) && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-200">
           <span>
-            Antes de registrar aquí, agrega al menos un{' '}
-            {needsClientes && clientes.length === 0 && <strong>Cliente</strong>}
-            {needsClientes && clientes.length === 0 && needsOrigenes && origenes.length === 0 && ' y un '}
-            {needsOrigenes && origenes.length === 0 && <strong>Camión / Origen</strong>} en Catálogos.
+            {isAdmin ? (
+              <>
+                Antes de registrar aquí, agrega al menos un{' '}
+                {needsClientes && clientes.length === 0 && <strong>Cliente</strong>}
+                {needsClientes && clientes.length === 0 && needsOrigenes && origenes.length === 0 && ' y un '}
+                {needsOrigenes && origenes.length === 0 && <strong>Camión / Origen</strong>} en Catálogos.
+              </>
+            ) : (
+              'Aún no hay clientes cargados. Pídele al Administrador que registre los clientes en Catálogos.'
+            )}
           </span>
-          <button
-            type="button"
-            onClick={onGoCatalogos}
-            className="rounded-lg bg-amber-400 px-3 py-1.5 font-bold text-slate-950"
-          >
-            Ir a Catálogos
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={onGoCatalogos}
+              className="rounded-lg bg-amber-400 px-3 py-1.5 font-bold text-slate-950"
+            >
+              Ir a Catálogos
+            </button>
+          )}
         </div>
       )}
 
@@ -718,22 +754,22 @@ export function OperacionView(props: OperacionViewProps) {
                   </div>
 
                   {mode === 'pesada' && (
-                    <div className="col-span-2 flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#0b101b] px-3 py-2 text-xs sm:col-span-3">
+                    <div className="col-span-2 flex items-center justify-between gap-2 rounded-xl border border-violet-500/30 bg-[#0b101b] px-3 py-2.5 text-xs sm:col-span-3">
                       <span className="text-slate-300">
                         {esAdicional
-                          ? '🟣 Registrando como venta ADICIONAL (extra a la programación)'
-                          : '📋 Pesando sobre pedido PROGRAMADO'}
+                          ? '🟣 Modo AGREGAR activo: esta pesada se marca como ADICIONAL'
+                          : '📋 Pesando sobre Pedido Global del día'}
                       </span>
                       <button
                         type="button"
                         onClick={() => setEsAdicional((v) => !v)}
-                        className={`shrink-0 rounded-lg px-2.5 py-1 font-mono text-[10px] font-extrabold transition ${
+                        className={`shrink-0 rounded-lg px-3 py-1.5 font-mono text-[11px] font-extrabold transition ${
                           esAdicional
-                            ? 'bg-violet-500 text-white'
-                            : 'border border-violet-400/40 bg-violet-500/15 text-violet-200'
+                            ? 'bg-violet-500 text-white shadow-[0_0_16px_rgba(139,92,246,0.5)]'
+                            : 'border border-violet-400/50 bg-violet-500/15 text-violet-200 hover:bg-violet-500/25'
                         }`}
                       >
-                        {esAdicional ? 'ES ADICIONAL ✓' : '+ MARCAR ADICIONAL'}
+                        {esAdicional ? 'AGREGAR ACTIVO ✓' : '+ AGREGAR (ADICIONAL)'}
                       </button>
                     </div>
                   )}
@@ -927,8 +963,12 @@ export function OperacionView(props: OperacionViewProps) {
                     <div key={p.id} className="flex items-center justify-between px-4 py-2.5">
                       <div>
                         <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-300">
+                            <Clock className="h-3 w-3" />
+                            {extractHora(p.fechaHora)}
+                          </span>
                           <span className="font-semibold text-white">{p.clienteNombre}</span>
-                          <span className="font-mono text-[11px] text-amber-300">({p.origenPlaca})</span>
+                          {isAdmin && <span className="font-mono text-[11px] text-slate-400">({p.origenPlaca})</span>}
                           <span className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-bold ${modalidadOf(p) === 'BENEFICIADO' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}`}>
                             {modalidadOf(p)}
                           </span>
@@ -938,13 +978,13 @@ export function OperacionView(props: OperacionViewProps) {
                             </span>
                           )}
                         </div>
-                        <p className="font-mono text-[11px] text-slate-400">
+                        <p className="mt-0.5 font-mono text-[11px] text-slate-400">
                           {p.producto} · {p.jabas}j/{p.aves}u · Bruto {fmtNum(p.pesoBruto, 1)}
                           {(p.aumentoTotalKg ?? 0) > 0 ? ` · +Aum ${fmtNum(p.aumentoTotalKg ?? 0, 1)}` : ''} ·{' '}
                           <strong className="text-emerald-400">Final {fmtNum(p.pesoNeto, 1)} kg</strong>
                         </p>
                       </div>
-                      {!isClosed && (
+                      {!isClosed && isAdmin && (
                         <button
                           type="button"
                           onClick={() => props.onDeletePesada(p.id)}
@@ -965,6 +1005,10 @@ export function OperacionView(props: OperacionViewProps) {
                     <div key={d.id} className="flex items-center justify-between px-4 py-2.5">
                       <div>
                         <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-300">
+                            <Clock className="h-3 w-3" />
+                            {extractHora(d.fechaHora)}
+                          </span>
                           <span className="font-semibold text-white">{d.clienteNombre}</span>
                           <span className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-bold ${modalidadOf(d) === 'BENEFICIADO' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}`}>
                             {modalidadOf(d)}
@@ -973,12 +1017,12 @@ export function OperacionView(props: OperacionViewProps) {
                             {d.motivo}
                           </span>
                         </div>
-                        <p className="font-mono text-[11px] text-slate-400">
-                          {d.origenPlaca} · {d.aves > 0 ? `${d.aves} und · ` : ''}{d.detalle ? `${d.detalle} · ` : ''}
+                        <p className="mt-0.5 font-mono text-[11px] text-slate-400">
+                          {isAdmin ? `${d.origenPlaca} · ` : ''}{d.aves > 0 ? `${d.aves} und · ` : ''}{d.detalle ? `${d.detalle} · ` : ''}
                           <strong className="text-rose-400">-{fmtNum(d.pesoNeto, 1)} kg</strong>
                         </p>
                       </div>
-                      {!isClosed && (
+                      {!isClosed && isAdmin && (
                         <button
                           type="button"
                           onClick={() => props.onDeleteDevolucion(d.id)}
@@ -1148,6 +1192,7 @@ export function OperacionView(props: OperacionViewProps) {
                       <thead>
                         <tr className="bg-[#090d16] text-[10px] uppercase text-slate-400">
                           <th className="px-2.5 py-2 text-left">N°</th>
+                          <th className="px-2.5 py-2 text-left text-amber-300">Hora</th>
                           <th className="px-2.5 py-2 text-right">Jabas</th>
                           <th className="px-2.5 py-2 text-right">Aves</th>
                           <th className="px-2.5 py-2 text-right">P.Bruto</th>
@@ -1163,6 +1208,9 @@ export function OperacionView(props: OperacionViewProps) {
                             <td className="px-2.5 py-1.5 text-slate-400">
                               {String(i + 1).padStart(2, '0')}
                             </td>
+                            <td className="px-2.5 py-1.5 font-bold text-amber-300">
+                              {extractHora(r.fechaHora)}
+                            </td>
                             <td className="px-2.5 py-1.5 text-right">{r.jabas}</td>
                             <td className="px-2.5 py-1.5 text-right">{r.aves}</td>
                             <td className="px-2.5 py-1.5 text-right">{fmtNum(r.pesoBruto, 1)}</td>
@@ -1176,12 +1224,13 @@ export function OperacionView(props: OperacionViewProps) {
                               {fmtNum(r.pesoPromedio, 2)}
                             </td>
                             <td className="px-2.5 py-1.5 text-right text-[10px] text-slate-400">
-                              {r.fechaHora}
+                              {extractFecha(r.fechaHora)}
                             </td>
                           </tr>
                         ))}
                         <tr className="bg-slate-800/70 font-bold text-white">
                           <td className="px-2.5 py-2">TOT</td>
+                          <td />
                           <td className="px-2.5 py-2 text-right">{sumJ}</td>
                           <td className="px-2.5 py-2 text-right">{sumA}</td>
                           <td className="px-2.5 py-2 text-right">{fmtNum(sumB, 1)}</td>

@@ -327,8 +327,10 @@ function AppContent() {
         if (cached && cached.uid === uid) {
           setAccount(cached);
           restoredFromCache = true;
-          if (cached.rol !== 'admin' && activeTab === 'admin') {
-            setActiveTab('resumen');
+          if (cached.rol !== 'admin' && !['pesada', 'devolucion', 'resumen'].includes(activeTab)) {
+            setActiveTab('pesada');
+          } else if (cached.rol !== 'admin' && activeTab === 'resumen') {
+            setActiveTab('pesada');
           }
         }
       }
@@ -370,8 +372,10 @@ function AppContent() {
         const data = snap.data() as UserAccount;
         setAccount(data);
         saveCache(data);
-        if (data.rol !== 'admin' && activeTab === 'admin') {
-          setActiveTab('resumen');
+        if (data.rol !== 'admin' && !['pesada', 'devolucion', 'resumen'].includes(activeTab)) {
+          setActiveTab('pesada');
+        } else if (data.rol !== 'admin' && activeTab === 'resumen') {
+          setActiveTab('pesada');
         }
       }
     };
@@ -609,6 +613,35 @@ function AppContent() {
       }),
     );
     notify(`Jornada ${jornada.codigo} cerrada correctamente.`);
+  };
+
+  const handleSavePedidoGlobal = async (
+    jornadaId: string,
+    data: {
+      totalJabasMacho: number;
+      totalJabasHembra: number;
+      vivoJabasMacho: number;
+      vivoJabasHembra: number;
+      avesPorJabaMacho: number;
+      avesPorJabaHembra: number;
+    },
+  ) => {
+    if (!isAdmin) {
+      notify('Solo el Administrador puede crear o modificar el Pedido Global.');
+      return;
+    }
+    const p = nowPeruParts();
+    const pedidoGlobal = {
+      ...data,
+      actualizadoEn: p.fechaHoraLarga,
+      actualizadoPor: account.nombre,
+    };
+    await commitOfflineSafe(updateDoc(doc(db, 'jornadas', jornadaId), { pedidoGlobal }));
+    const benM = Math.max(0, data.totalJabasMacho - data.vivoJabasMacho) * data.avesPorJabaMacho;
+    const benH = Math.max(0, data.totalJabasHembra - data.vivoJabasHembra) * data.avesPorJabaHembra;
+    notify(
+      `Pedido Global guardado: Vivo ${data.vivoJabasMacho}M/${data.vivoJabasHembra}H jabas · Beneficiado ${benM}M/${benH}H und.`,
+    );
   };
 
   const handleSendProgramacionBatch = async (
@@ -909,23 +942,30 @@ function AppContent() {
     notify(`Usuario ${u.nombre} ${!u.activo ? 'activado' : 'bloqueado'}.`);
   };
 
-  const navItems: { id: AppTab; label: string; short: string; icon: typeof Scale; adminOnly?: boolean }[] = [
-    ...(isAdmin
-      ? [{ id: 'admin' as AppTab, label: 'Panel Admin', short: 'Admin', icon: ShieldCheck, adminOnly: true }]
-      : []),
-    { id: 'resumen', label: 'Resumen', short: 'Resumen', icon: LayoutDashboard },
-    { id: 'pesada', label: 'Pesada', short: 'Pesar', icon: Scale },
-    { id: 'stock', label: 'Stock', short: 'Stock', icon: PackagePlus },
-    { id: 'pedidos', label: 'Pedidos', short: 'Pedidos', icon: ClipboardList },
-    { id: 'devolucion', label: 'Devolución', short: 'Devol.', icon: AlertTriangle },
-    { id: 'jornada', label: 'Jornadas', short: 'Jornada', icon: CalendarClock },
-    { id: 'jabas', label: 'Jabas', short: 'Jabas', icon: Boxes },
-    { id: 'catalogos', label: 'Catálogos', short: 'Catál.', icon: Database },
-  ];
+  const navItems: { id: AppTab; label: string; short: string; icon: typeof Scale; adminOnly?: boolean }[] = isAdmin
+    ? [
+        { id: 'admin', label: 'Panel Admin', short: 'Admin', icon: ShieldCheck, adminOnly: true },
+        { id: 'resumen', label: 'Resumen', short: 'Resumen', icon: LayoutDashboard },
+        { id: 'pesada', label: 'Pesada', short: 'Pesar', icon: Scale },
+        { id: 'stock', label: 'Stock', short: 'Stock', icon: PackagePlus },
+        { id: 'pedidos', label: 'Pedidos', short: 'Pedidos', icon: ClipboardList },
+        { id: 'devolucion', label: 'Devolución', short: 'Devol.', icon: AlertTriangle },
+        { id: 'jornada', label: 'Jornadas', short: 'Jornada', icon: CalendarClock },
+        { id: 'jabas', label: 'Jabas', short: 'Jabas', icon: Boxes },
+        { id: 'catalogos', label: 'Catálogos', short: 'Catál.', icon: Database },
+      ]
+    : [
+        { id: 'pesada', label: 'Pesada', short: 'Pesar', icon: Scale },
+        { id: 'devolucion', label: 'Devolución', short: 'Devol.', icon: AlertTriangle },
+        { id: 'resumen', label: 'Resumen', short: 'Resumen', icon: LayoutDashboard },
+      ];
+
+  const effectiveTab: AppTab =
+    !isAdmin && !['pesada', 'devolucion', 'resumen'].includes(activeTab) ? 'pesada' : activeTab;
 
   const mobileBottomTabs = isAdmin
     ? navItems.filter((n) => ['admin', 'resumen', 'pesada', 'stock'].includes(n.id))
-    : navItems.filter((n) => ['resumen', 'pesada', 'stock', 'pedidos'].includes(n.id));
+    : navItems;
 
   return (
     <div className="flex min-h-[100dvh] w-full max-w-[100vw] flex-col overflow-x-hidden bg-[#090d16] pb-[calc(4.5rem+env(safe-area-inset-bottom))] text-slate-100 md:h-[100dvh] md:overflow-hidden md:pb-0">
@@ -1101,7 +1141,7 @@ function AppContent() {
           <nav className="no-scrollbar flex flex-1 flex-col gap-1.5 overflow-y-auto pr-0.5">
             {navItems.map((item) => {
               const Icon = item.icon;
-              const active = activeTab === item.id;
+              const active = effectiveTab === item.id;
               return (
                 <button
                   key={item.id}
@@ -1139,7 +1179,7 @@ function AppContent() {
         {/* Right Workspace Content (min-w-0 prevents flex overflow on mobile!) */}
         <main className="w-full min-w-0 flex-1 overflow-x-hidden px-3 py-3.5 sm:px-5 md:overflow-y-auto md:p-5">
           <div className="mx-auto w-full min-w-0 max-w-[1380px]">
-        {activeTab === 'admin' && isAdmin && (
+        {effectiveTab === 'admin' && isAdmin && (
           <AdminDashboardView
             config={config}
             usuarios={usuarios}
@@ -1157,6 +1197,7 @@ function AppContent() {
             onOpenJornada={handleOpenJornada}
             onCloseJornada={handleCloseJornada}
             onSendProgramacionBatch={handleSendProgramacionBatch}
+            onSavePedidoGlobal={handleSavePedidoGlobal}
             onExportJornada={handleExportForJornada}
             onSaveConfig={handleSaveConfig}
             onCreateUser={handleCreateUser}
@@ -1164,22 +1205,24 @@ function AppContent() {
           />
         )}
 
-        {activeTab === 'resumen' && (
+        {effectiveTab === 'resumen' && (
           <JornadaResumenView
             jornada={activeJornada}
             config={config}
+            isAdmin={isAdmin}
             stocks={curStocks}
             pedidos={curPedidos}
             pesadas={curPesadas}
             devoluciones={curDevs}
             jabasMovs={curJabas}
-            onGoJornadas={() => setActiveTab('jornada')}
+            onGoJornadas={() => setActiveTab(isAdmin ? 'jornada' : 'pesada')}
+            onGoAdminProgramacion={() => setActiveTab('admin')}
             onDownloadExcel={() => activeJornada && handleExportForJornada(activeJornada, false)}
             onSendExcelEmail={() => activeJornada && handleExportForJornada(activeJornada, true)}
           />
         )}
 
-        {activeTab === 'jornada' && (
+        {effectiveTab === 'jornada' && isAdmin && (
           <JornadasView
             jornadas={jornadas}
             selectedJornadaId={selectedJornadaId}
@@ -1195,12 +1238,13 @@ function AppContent() {
           />
         )}
 
-        {(activeTab === 'stock' ||
-          activeTab === 'pedidos' ||
-          activeTab === 'pesada' ||
-          activeTab === 'devolucion') && (
+        {((effectiveTab === 'stock' && isAdmin) ||
+          (effectiveTab === 'pedidos' && isAdmin) ||
+          effectiveTab === 'pesada' ||
+          effectiveTab === 'devolucion') && (
           <OperacionView
-            mode={activeTab}
+            mode={effectiveTab}
+            isAdmin={isAdmin}
             jornada={activeJornada}
             config={config}
             clientes={clientes}
@@ -1209,25 +1253,30 @@ function AppContent() {
             pedidos={curPedidos}
             pesadas={curPesadas}
             devoluciones={curDevs}
-            onGoCatalogos={() => setActiveTab('catalogos')}
-            onGoJornadas={() => setActiveTab('jornada')}
+            onGoCatalogos={() => setActiveTab(isAdmin ? 'catalogos' : 'pesada')}
+            onGoJornadas={() => setActiveTab(isAdmin ? 'jornada' : 'pesada')}
+            onGoAdminProgramacion={() => setActiveTab('admin')}
             onAddStock={handleAddStock}
             onDeleteStock={async (id) => {
+              if (!isAdmin) return;
               await commitOfflineSafe(deleteDoc(doc(db, 'stocks', id)));
               notify('Ingreso de stock eliminado.');
             }}
             onAddPedido={handleAddPedido}
             onDeletePedido={async (id) => {
+              if (!isAdmin) return;
               await commitOfflineSafe(deleteDoc(doc(db, 'pedidos', id)));
               notify('Pedido eliminado.');
             }}
             onAddPesada={handleAddPesada}
             onDeletePesada={async (id) => {
+              if (!isAdmin) return;
               await commitOfflineSafe(deleteDoc(doc(db, 'pesadas', id)));
               notify('Pesada eliminada.');
             }}
             onAddDevolucion={handleAddDevolucion}
             onDeleteDevolucion={async (id) => {
+              if (!isAdmin) return;
               await commitOfflineSafe(deleteDoc(doc(db, 'devoluciones', id)));
               notify('Devolución eliminada.');
             }}
@@ -1235,9 +1284,9 @@ function AppContent() {
           />
         )}
 
-        {(activeTab === 'jabas' || activeTab === 'catalogos') && (
+        {(effectiveTab === 'jabas' || effectiveTab === 'catalogos') && isAdmin && (
           <JabasCatalogosView
-            mode={activeTab}
+            mode={effectiveTab}
             jornada={activeJornada}
             sedes={sedes}
             clientes={clientes}
@@ -1257,12 +1306,12 @@ function AppContent() {
         </main>
       </div>
 
-      {/* Mobile Native Bottom Tab Bar (< md): 4 direct tabs + Menu drawer (zero horizontal scroll!) */}
+      {/* Mobile Native Bottom Tab Bar (< md) */}
       <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-800 bg-[#0d1526]/95 backdrop-blur-xl md:hidden">
-        <div className="grid grid-cols-5 px-1 pb-[env(safe-area-inset-bottom)]">
+        <div className={`grid ${isAdmin ? 'grid-cols-5' : 'grid-cols-3'} px-1 pb-[env(safe-area-inset-bottom)]`}>
           {mobileBottomTabs.map((item) => {
             const Icon = item.icon;
-            const active = activeTab === item.id && !mobileMenuOpen;
+            const active = effectiveTab === item.id && !mobileMenuOpen;
             return (
               <button
                 key={item.id}
@@ -1284,18 +1333,20 @@ function AppContent() {
               </button>
             );
           })}
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen((v) => !v)}
-            className={`relative flex flex-col items-center justify-center gap-1 py-2.5 text-[10px] font-bold transition ${
-              mobileMenuOpen || !mobileBottomTabs.some((t) => t.id === activeTab)
-                ? 'text-amber-400'
-                : 'text-slate-400'
-            }`}
-          >
-            {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
-            <span>Más</span>
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              className={`relative flex flex-col items-center justify-center gap-1 py-2.5 text-[10px] font-bold transition ${
+                mobileMenuOpen || !mobileBottomTabs.some((t) => t.id === effectiveTab)
+                  ? 'text-amber-400'
+                  : 'text-slate-400'
+              }`}
+            >
+              {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+              <span>Más</span>
+            </button>
+          )}
         </div>
       </nav>
 
