@@ -1,10 +1,11 @@
-const CACHE = 'grupo-enriquez-v3.2.0';
+const CACHE = 'grupo-enriquez-v3.2.1';
 const CORE_ASSETS = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
   '/manifest-admin.webmanifest',
   '/logo-grupo-enriquez.png',
+  '/apple-touch-icon.png',
   '/icon-192.png',
   '/icon-512.png',
   '/icon-admin-192.png',

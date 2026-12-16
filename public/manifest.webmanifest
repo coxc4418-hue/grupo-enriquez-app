@@ -4,7 +4,7 @@
   "description": "Terminal táctil en pantalla completa para pesaje, stock, pedidos, devoluciones, jabas y exportación Excel.",
   "start_url": "/",
   "scope": "/",
-  "display": "fullscreen",
+  "display": "standalone",
   "display_override": ["fullscreen", "standalone"],
   "orientation": "any",
   "background_color": "#090d16",

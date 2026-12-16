@@ -65,6 +65,7 @@ import { JornadasView } from './components/JornadasView';
 import { OperacionView } from './components/OperacionView';
 import { JabasCatalogosView } from './components/JabasCatalogosView';
 import { AdminDashboardView } from './components/AdminDashboardView';
+import { IosInstallModal, detectIosEnvironment } from './components/IosInstallModal';
 import { ServiceOutageScreen } from './components/ServiceOutageScreen';
 
 // Interruptor maestro de bloqueo total por servicio caído (false = sistema 100% activo)
@@ -155,8 +156,12 @@ function AppContent() {
     window.location.pathname.startsWith('/admin') ? 'admin' : 'resumen',
   );
 
-  // PWA Install Prompt + Fullscreen Tablet Kiosk + WakeLock + Mobile Menu + Offline Sync + Peru live clock
+  // PWA Install Prompt (Android/Desktop) + iOS Safari Install Guide + Fullscreen + WakeLock
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const iosEnv = useMemo(() => detectIosEnvironment(), []);
+  const canShowIosInstall = iosEnv.isIos && !iosEnv.isStandalone;
+  const canInstallApp = Boolean(installPrompt) || canShowIosInstall;
+  const [showIosInstallModal, setShowIosInstallModal] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [wakeLocked, setWakeLocked] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -279,9 +284,14 @@ function AppContent() {
   };
 
   const handleInstallApp = async () => {
-    if (!installPrompt) return;
-    await installPrompt.prompt();
-    setInstallPrompt(null);
+    if (canShowIosInstall) {
+      setShowIosInstallModal(true);
+      return;
+    }
+    if (installPrompt) {
+      await installPrompt.prompt();
+      setInstallPrompt(null);
+    }
   };
 
   const handleSwitchRouteMode = (admin: boolean) => {
@@ -292,8 +302,16 @@ function AppContent() {
     if (ml) {
       ml.setAttribute('href', admin ? '/manifest-admin.webmanifest' : '/manifest.webmanifest');
     }
+    const at = document.getElementById('apple-app-title');
+    if (at) {
+      at.setAttribute('content', admin ? 'Enriquez Admin' : 'Grupo Enriquez');
+    }
+    const ai = document.getElementById('apple-touch-icon');
+    if (ai) {
+      ai.setAttribute('href', admin ? '/icon-admin-192.png' : '/apple-touch-icon.png');
+    }
     if (account) {
-      setActiveTab(admin && account.rol === 'admin' ? 'admin' : 'resumen');
+      setActiveTab(admin && account.rol === 'admin' ? 'admin' : 'pesada');
     }
   };
 
@@ -506,14 +524,23 @@ function AppContent() {
 
   if (!fbUser || !account) {
     return (
-      <LoginScreen
-        isAdminRoute={isAdminRoute}
-        onSwitchMode={handleSwitchRouteMode}
-        canInstall={Boolean(installPrompt)}
-        onInstallApp={handleInstallApp}
-        isFullscreen={isFullscreen}
-        onToggleFullscreen={handleToggleFullscreen}
-      />
+      <>
+        <LoginScreen
+          isAdminRoute={isAdminRoute}
+          onSwitchMode={handleSwitchRouteMode}
+          canInstall={canInstallApp}
+          isIosDevice={canShowIosInstall}
+          onInstallApp={handleInstallApp}
+          isFullscreen={isFullscreen}
+          onToggleFullscreen={handleToggleFullscreen}
+        />
+        <IosInstallModal
+          open={showIosInstallModal}
+          isAdminRoute={isAdminRoute}
+          env={iosEnv}
+          onClose={() => setShowIosInstallModal(false)}
+        />
+      </>
     );
   }
 
@@ -969,8 +996,8 @@ function AppContent() {
 
   return (
     <div className="flex min-h-[100dvh] w-full max-w-[100vw] flex-col overflow-x-hidden bg-[#090d16] pb-[calc(4.5rem+env(safe-area-inset-bottom))] text-slate-100 md:h-[100dvh] md:overflow-hidden md:pb-0">
-      {/* Top Terminal Bar (Ultra-clean 1-row on mobile, Full Terminal Bar on Tablet/Desktop) */}
-      <header className="sticky top-0 z-40 w-full shrink-0 border-b border-amber-500/20 bg-[#0d1526]/95 backdrop-blur-xl">
+      {/* Top Terminal Bar (Ultra-clean 1-row on mobile + iPhone notch safe-area) */}
+      <header className="sticky top-0 z-40 w-full shrink-0 border-b border-amber-500/20 bg-[#0d1526]/95 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
         <div className="flex items-center justify-between gap-2 px-3 py-2 sm:px-4">
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <img
@@ -1077,15 +1104,15 @@ function AppContent() {
               </button>
             )}
 
-            {installPrompt && (
+            {canInstallApp && (
               <button
                 type="button"
                 onClick={handleInstallApp}
-                className="hidden items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/10 px-2.5 py-1.5 text-xs font-bold text-sky-300 md:inline-flex"
-                title="Instalar como aplicación en esta tablet o teléfono"
+                className="inline-flex items-center gap-1 rounded-lg border border-sky-400/50 bg-sky-500/15 px-2.5 py-1.5 text-xs font-bold text-sky-200 transition hover:bg-sky-500/25"
+                title={canShowIosInstall ? 'Instalar app en tu iPhone o iPad' : 'Instalar como aplicación en esta tablet o teléfono'}
               >
                 <Download className="h-3.5 w-3.5" />
-                <span className="hidden xl:inline">Instalar</span>
+                <span className="hidden sm:inline">{canShowIosInstall ? 'Instalar iOS' : 'Instalar'}</span>
               </button>
             )}
 
@@ -1452,6 +1479,13 @@ function AppContent() {
           </div>
         </div>
       )}
+
+      <IosInstallModal
+        open={showIosInstallModal}
+        isAdminRoute={isAdminRoute}
+        env={iosEnv}
+        onClose={() => setShowIosInstallModal(false)}
+      />
 
       {toast && (
         <div className="fixed bottom-20 left-1/2 z-50 flex max-w-[92vw] -translate-x-1/2 items-center gap-2 rounded-xl border border-amber-400/40 bg-[#121a2d]/95 px-4 py-2.5 text-xs font-semibold text-amber-200 shadow-2xl backdrop-blur lg:bottom-6">

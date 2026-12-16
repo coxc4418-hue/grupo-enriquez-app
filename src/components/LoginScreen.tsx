@@ -20,6 +20,7 @@ interface LoginScreenProps {
   isAdminRoute: boolean;
   onSwitchMode: (admin: boolean) => void;
   canInstall: boolean;
+  isIosDevice?: boolean;
   onInstallApp: () => void;
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
@@ -45,6 +46,7 @@ export function LoginScreen({
   isAdminRoute,
   onSwitchMode,
   canInstall,
+  isIosDevice = false,
   onInstallApp,
   isFullscreen,
   onToggleFullscreen,
@@ -77,7 +79,7 @@ export function LoginScreen({
   };
 
   return (
-    <div className="relative flex min-h-[100dvh] items-center justify-center overflow-hidden bg-[#090d16] px-4 py-8 text-slate-100">
+    <div className="relative flex min-h-[100dvh] items-center justify-center overflow-hidden bg-[#090d16] px-4 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-[calc(2rem+env(safe-area-inset-top))] text-slate-100">
       {/* Background atmospheric glow */}
       <div className="auth-grid pointer-events-none absolute inset-0 opacity-75" />
       <div
@@ -220,23 +222,27 @@ export function LoginScreen({
           </form>
 
           <div className="mt-4 flex flex-col gap-2">
-            <button
-              type="button"
-              onClick={onToggleFullscreen}
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700/80 bg-slate-900/70 py-2.5 text-xs font-bold text-slate-200 transition hover:border-amber-400/40 hover:text-amber-300"
-            >
-              {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-              {isFullscreen ? 'Salir de Pantalla Completa' : 'Modo Tablet Pantalla Completa'}
-            </button>
-
             {canInstall && (
               <button
                 type="button"
                 onClick={onInstallApp}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-amber-400/35 bg-amber-500/10 py-2.5 text-xs font-bold text-amber-300 transition hover:bg-amber-500/20"
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-amber-400/45 bg-amber-500/15 py-2.5 text-xs font-extrabold text-amber-200 transition hover:bg-amber-500/25"
               >
                 <Download className="h-4 w-4" />
-                Instalar {isAdminRoute ? 'App Admin' : 'App Tablet / Móvil'}
+                {isIosDevice
+                  ? `Instalar en iPhone / iPad (${isAdminRoute ? 'Admin' : 'App'})`
+                  : `Instalar ${isAdminRoute ? 'App Admin' : 'App Tablet / Móvil'}`}
+              </button>
+            )}
+
+            {!isIosDevice && (
+              <button
+                type="button"
+                onClick={onToggleFullscreen}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700/80 bg-slate-900/70 py-2.5 text-xs font-bold text-slate-200 transition hover:border-amber-400/40 hover:text-amber-300"
+              >
+                {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+                {isFullscreen ? 'Salir de Pantalla Completa' : 'Modo Tablet Pantalla Completa'}
               </button>
             )}
           </div>

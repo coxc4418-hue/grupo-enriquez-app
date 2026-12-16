@@ -11,10 +11,10 @@
     <meta name="theme-color" content="#090d16" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-title" content="Grupo Enriquez" />
+    <meta id="apple-app-title" name="apple-mobile-web-app-title" content="Grupo Enriquez" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link id="apple-touch-icon" rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link id="pwa-manifest" rel="manifest" href="/manifest.webmanifest" />
 
     <meta property="og:type" content="website" />
@@ -44,6 +44,10 @@
       if (window.location.pathname.startsWith('/admin')) {
         var ml = document.getElementById('pwa-manifest');
         if (ml) ml.setAttribute('href', '/manifest-admin.webmanifest');
+        var at = document.getElementById('apple-app-title');
+        if (at) at.setAttribute('content', 'Enriquez Admin');
+        var ai = document.getElementById('apple-touch-icon');
+        if (ai) ai.setAttribute('href', '/icon-admin-192.png');
       }
     </script>
   </head>
