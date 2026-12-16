@@ -64,17 +64,23 @@ service cloud.firestore {
     }
     match /pesadas/{id} {
       allow read: if isSignedIn();
-      allow create, update: if isSignedIn();
-      allow delete: if isAdmin();
+      allow create, update, delete: if isSignedIn();
     }
     match /devoluciones/{id} {
       allow read: if isSignedIn();
-      allow create, update: if isSignedIn();
-      allow delete: if isAdmin();
+      allow create, update, delete: if isSignedIn();
     }
     match /jabas_movimientos/{id} {
       allow read: if isSignedIn();
       allow write: if isAdmin();
+    }
+
+    // Auditoría silenciosa (backup de registros eliminados):
+    // Cualquier usuario autenticado crea el respaldo al borrar, pero SOLO el Administrador puede leerlo o limpiarlo.
+    match /auditoria_eliminaciones/{id} {
+      allow create: if isSignedIn();
+      allow read, delete: if isAdmin();
+      allow update: if false;
     }
   }
 }

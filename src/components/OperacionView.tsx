@@ -362,6 +362,25 @@ export function OperacionView(props: OperacionViewProps) {
           onNotify('El Peso Bruto debe ser mayor a la Tara y Jabas/Pollos mayores a 0.');
           return;
         }
+        // Regla de control de Andreeu: si el cliente tiene pedido programado y se supera,
+        // el sistema REBOTA la pesada hasta activar "+ AGREGAR (ADICIONAL)".
+        const progJabas = producto === 'MACHO' ? (avance?.macho.prog ?? 0) : (avance?.hembra.prog ?? 0);
+        const atendProgJabas = pesadas
+          .filter(
+            (w) =>
+              w.clienteNombre === selectedCliente.nombre &&
+              modalidadOf(w) === modalidad &&
+              w.producto === producto &&
+              !w.esAdicional,
+          )
+          .reduce((acc, w) => acc + w.jabas, 0);
+        if (progJabas > 0 && !esAdicional && atendProgJabas + jabasNum > progJabas) {
+          const restProg = Math.max(0, progJabas - atendProgJabas);
+          onNotify(
+            `⚠️ Supera lo programado para ${selectedCliente.nombre} (${producto} ${modalidad}: Prog. ${progJabas}j · Atend. ${atendProgJabas}j · Quedan ${restProg}j). Activa "+ AGREGAR (ADICIONAL)" para despachar extra.`,
+          );
+          return;
+        }
         await props.onAddPesada({
           clienteId: selectedCliente.id,
           clienteNombre: selectedCliente.nombre,
@@ -804,26 +823,55 @@ export function OperacionView(props: OperacionViewProps) {
                     ) : null}
                   </div>
 
-                  {mode === 'pesada' && (
-                    <div className="col-span-2 flex items-center justify-between gap-2 rounded-xl border border-violet-500/30 bg-[#0b101b] px-3 py-2.5 text-xs sm:col-span-3">
-                      <span className="text-slate-300">
-                        {esAdicional
-                          ? '🟣 Modo AGREGAR activo: esta pesada se marca como ADICIONAL'
-                          : '📋 Pesando sobre Pedido Global del día'}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setEsAdicional((v) => !v)}
-                        className={`shrink-0 rounded-lg px-3 py-1.5 font-mono text-[11px] font-extrabold transition ${
-                          esAdicional
-                            ? 'bg-violet-500 text-white shadow-[0_0_16px_rgba(139,92,246,0.5)]'
-                            : 'border border-violet-400/50 bg-violet-500/15 text-violet-200 hover:bg-violet-500/25'
+                  {mode === 'pesada' && (() => {
+                    const progSel = producto === 'MACHO' ? (avance?.macho.prog ?? 0) : (avance?.hembra.prog ?? 0);
+                    const atendProgSel = selectedCliente
+                      ? pesadas
+                          .filter(
+                            (w) =>
+                              w.clienteNombre === selectedCliente.nombre &&
+                              modalidadOf(w) === modalidad &&
+                              w.producto === producto &&
+                              !w.esAdicional,
+                          )
+                          .reduce((acc, w) => acc + w.jabas, 0)
+                      : 0;
+                    const restProgSel = Math.max(0, progSel - atendProgSel);
+                    const exceedsProg = progSel > 0 && !esAdicional && jabasNum > restProgSel;
+
+                    return (
+                      <div
+                        className={`col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-xs sm:col-span-3 ${
+                          exceedsProg
+                            ? 'border-rose-500/60 bg-rose-500/15'
+                            : 'border-violet-500/30 bg-[#0b101b]'
                         }`}
                       >
-                        {esAdicional ? 'AGREGAR ACTIVO ✓' : '+ AGREGAR (ADICIONAL)'}
-                      </button>
-                    </div>
-                  )}
+                        <span className={exceedsProg ? 'font-bold text-rose-200' : 'text-slate-300'}>
+                          {esAdicional
+                            ? '🟣 Modo AGREGAR activo: esta pesada se registra como ADICIONAL'
+                            : exceedsProg
+                              ? `⛔ Excede lo programado (Quedan ${restProgSel} de ${progSel} j). Pulsa + AGREGAR (ADICIONAL).`
+                              : progSel > 0
+                                ? `📋 Programado ${producto}: quedan ${restProgSel} de ${progSel} jabas`
+                                : '📋 Pesando sobre Pedido Global del día'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setEsAdicional((v) => !v)}
+                          className={`shrink-0 rounded-lg px-3 py-1.5 font-mono text-[11px] font-extrabold transition ${
+                            esAdicional
+                              ? 'bg-violet-500 text-white shadow-[0_0_16px_rgba(139,92,246,0.5)]'
+                              : exceedsProg
+                                ? 'animate-pulse bg-violet-500 text-white shadow-[0_0_16px_rgba(139,92,246,0.65)]'
+                                : 'border border-violet-400/50 bg-violet-500/15 text-violet-200 hover:bg-violet-500/25'
+                          }`}
+                        >
+                          {esAdicional ? 'AGREGAR ACTIVO ✓' : '+ AGREGAR (ADICIONAL)'}
+                        </button>
+                      </div>
+                    );
+                  })()}
                 </>
               )}
             </div>
@@ -1035,11 +1083,12 @@ export function OperacionView(props: OperacionViewProps) {
                           <strong className="text-emerald-400">Final {fmtNum(p.pesoNeto, 1)} kg</strong>
                         </p>
                       </div>
-                      {!isClosed && isAdmin && (
+                      {!isClosed && (
                         <button
                           type="button"
                           onClick={() => props.onDeletePesada(p.id)}
                           className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-800 hover:text-rose-400"
+                          title="Eliminar pesada para corregir"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
@@ -1073,11 +1122,12 @@ export function OperacionView(props: OperacionViewProps) {
                           <strong className="text-rose-400">-{fmtNum(d.pesoNeto, 1)} kg</strong>
                         </p>
                       </div>
-                      {!isClosed && isAdmin && (
+                      {!isClosed && (
                         <button
                           type="button"
                           onClick={() => props.onDeleteDevolucion(d.id)}
                           className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-800 hover:text-rose-400"
+                          title="Eliminar devolución para corregir"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>

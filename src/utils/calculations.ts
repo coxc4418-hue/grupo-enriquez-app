@@ -624,16 +624,21 @@ export function computeClienteAvance(
   for (const w of pesadas) {
     if (w.clienteNombre !== clienteNombre) continue;
     if (modalidadFilter && modalidadOf(w) !== modalidadFilter) continue;
-    if (w.producto === 'MACHO') atendMacho += w.jabas;
-    else atendHembra += w.jabas;
+    if (w.producto === 'MACHO') {
+      atendMacho += w.jabas;
+      if (w.esAdicional) adicMacho += w.jabas;
+    } else {
+      atendHembra += w.jabas;
+      if (w.esAdicional) adicHembra += w.jabas;
+    }
   }
 
   const pedMacho = progMacho + adicMacho;
   const pedHembra = progHembra + adicHembra;
 
   return {
-    macho: { prog: progMacho, adic: adicMacho, ped: pedMacho, atend: atendMacho, pend: atendMacho - pedMacho },
-    hembra: { prog: progHembra, adic: adicHembra, ped: pedHembra, atend: atendHembra, pend: atendHembra - pedHembra },
+    macho: { prog: progMacho, adic: adicMacho, ped: pedMacho, atend: atendMacho, pend: Math.max(0, pedMacho - atendMacho), diff: atendMacho - pedMacho },
+    hembra: { prog: progHembra, adic: adicHembra, ped: pedHembra, atend: atendHembra, pend: Math.max(0, pedHembra - atendHembra), diff: atendHembra - pedHembra },
   };
 }
 

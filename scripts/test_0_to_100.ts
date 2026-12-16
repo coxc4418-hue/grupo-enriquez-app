@@ -486,7 +486,7 @@ async function runLiveHttpTests() {
     { url: 'https://app-grupo-enriquez.web.app/admin', label: 'App Panel Admin Route', expect: ['Grupo Enriquez'] },
     { url: 'https://app-grupo-enriquez.web.app/manifest.webmanifest', label: 'PWA Manifest Planta', expect: ['Grupo Enriquez'] },
     { url: 'https://app-grupo-enriquez.web.app/manifest-admin.webmanifest', label: 'PWA Manifest Admin', expect: ['Enriquez Admin'] },
-    { url: 'https://app-grupo-enriquez.web.app/sw.js', label: 'Service Worker v3.2.2', expect: ['grupo-enriquez-v3.2.2'] },
+    { url: 'https://app-grupo-enriquez.web.app/sw.js', label: 'Service Worker v3.2.3', expect: ['grupo-enriquez-v3.2.3'] },
   ];
 
   for (const item of urls) {

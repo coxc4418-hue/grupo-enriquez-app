@@ -2,6 +2,7 @@ import * as XLSX from 'xlsx';
 import type {
   AppConfig,
   DevolucionItem,
+  EliminacionAuditItem,
   JabaMovimiento,
   Jornada,
   PedidoItem,
@@ -31,6 +32,7 @@ export interface ExportBundleInput {
   pesadas: PesadaItem[];
   devoluciones: DevolucionItem[];
   jabasMovs: JabaMovimiento[];
+  auditoriaEliminaciones?: EliminacionAuditItem[];
 }
 
 export function buildEnriquezWorkbook(input: ExportBundleInput): {
@@ -38,7 +40,7 @@ export function buildEnriquezWorkbook(input: ExportBundleInput): {
   fileName: string;
   summaryText: string;
 } {
-  const { jornada, config, stocks, pedidos, pesadas, devoluciones, jabasMovs } = input;
+  const { jornada, config, stocks, pedidos, pesadas, devoluciones, jabasMovs, auditoriaEliminaciones } = input;
   const wb = XLSX.utils.book_new();
 
   const stockSum = computeStockSummary(stocks, pesadas);
@@ -362,6 +364,31 @@ export function buildEnriquezWorkbook(input: ExportBundleInput): {
     ]),
   ]);
   XLSX.utils.book_append_sheet(wb, wsJabas, 'Control_Jabas');
+
+  // SHEET 8 (SOLO ADMIN cuando existan registros eliminados): AUDITORÍA SILENCIOSA
+  if (auditoriaEliminaciones && auditoriaEliminaciones.length > 0) {
+    const wsAud = XLSX.utils.aoa_to_sheet([
+      ['Hora Borrado', 'Hora Original', 'Eliminado Por', 'Rol', 'Tipo', 'Modalidad', 'Adicional', 'Cliente', 'Producto', 'Jabas', 'Aves/Und', 'P. Bruto (kg)', 'Tara (kg)', 'P. Final (kg)', 'Motivo/Detalle'],
+      ...auditoriaEliminaciones.map((a) => [
+        a.eliminadoFechaHora,
+        a.fechaHoraOriginal,
+        a.eliminadoPorNombre,
+        a.eliminadoPorRol.toUpperCase(),
+        a.tipoRegistro,
+        a.modalidad,
+        a.esAdicional ? 'SI' : 'NO',
+        a.clienteNombre,
+        a.producto,
+        a.jabas,
+        a.aves,
+        Number(a.pesoBruto.toFixed(2)),
+        Number(a.taraTotal.toFixed(2)),
+        Number(a.pesoNeto.toFixed(2)),
+        a.motivo ? `${a.motivo}${a.detalle ? ` - ${a.detalle}` : ''}` : '',
+      ]),
+    ]);
+    XLSX.utils.book_append_sheet(wb, wsAud, 'Auditoria_Borrados');
+  }
 
   const safeCode = jornada.codigo.replace(/[^a-zA-Z0-9_-]/g, '_');
   const fileName = `GrupoEnriquez_Jornada_${safeCode}.xlsx`;

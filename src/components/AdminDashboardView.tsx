@@ -21,6 +21,7 @@ import type {
   AppConfig,
   Cliente,
   DevolucionItem,
+  EliminacionAuditItem,
   Jornada,
   ModalidadPollo,
   PedidoItem,
@@ -31,7 +32,7 @@ import type {
   UserAccount,
   UserRole,
 } from '../types/enriquez';
-import { computePedidosResumen, fmtInt, fmtNum, modalidadOf } from '../utils/calculations';
+import { computePedidosResumen, extractHora, fmtInt, fmtNum, modalidadOf } from '../utils/calculations';
 import { PedidoGlobalBoard } from './PedidoGlobalBoard';
 
 interface AdminDashboardViewProps {
@@ -44,6 +45,7 @@ interface AdminDashboardViewProps {
   allPedidos: PedidoItem[];
   allPesadas: PesadaItem[];
   allDevoluciones: DevolucionItem[];
+  auditoriaEliminaciones: EliminacionAuditItem[];
   onSelectJornadaAndView: (jornadaId: string) => void;
   onOpenJornada: (sede: Sede, fechaDespachoIso?: string) => Promise<void>;
   onCloseJornada: (jornada: Jornada) => Promise<void>;
@@ -86,6 +88,7 @@ export function AdminDashboardView({
   allPedidos,
   allPesadas,
   allDevoluciones,
+  auditoriaEliminaciones,
   onSelectJornadaAndView,
   onOpenJornada,
   onCloseJornada,
@@ -98,7 +101,7 @@ export function AdminDashboardView({
   onCreateUser,
   onToggleUserActive,
 }: AdminDashboardViewProps) {
-  const [subTab, setSubTab] = useState<'control' | 'programacion' | 'personal' | 'config'>('control');
+  const [subTab, setSubTab] = useState<'control' | 'programacion' | 'auditoria' | 'personal' | 'config'>('control');
 
   // Night Programming (Laptop -> Tablet) states
   const openJornada = jornadas.find((j) => j.estado === 'A') || null;
@@ -287,6 +290,20 @@ export function AdminDashboardView({
             >
               <CalendarPlus className="h-3.5 w-3.5" />
               Programar Planta
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('auditoria')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition ${
+                subTab === 'auditoria'
+                  ? 'bg-gradient-to-r from-rose-600 to-amber-500 text-white'
+                  : auditoriaEliminaciones.length > 0
+                    ? 'text-rose-300 hover:bg-rose-500/10'
+                    : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <AlertTriangle className="h-3.5 w-3.5" />
+              Auditoría ({auditoriaEliminaciones.length})
             </button>
             <button
               type="button"
@@ -880,7 +897,99 @@ export function AdminDashboardView({
         );
       })()}
 
-      {/* SUBTAB 3: PERSONAL / PESADORES */}
+      {/* SUBTAB 3: AUDITORÍA SILENCIOSA (BACKUP PRIVADO DE REGISTROS ELIMINADOS) */}
+      {subTab === 'auditoria' && (
+        <div className="glass-panel overflow-hidden rounded-2xl border border-rose-500/30">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-rose-950/30 px-4 py-3.5">
+            <div>
+              <span className="rounded-full bg-rose-500/20 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-rose-300">
+                Confidencial · Solo Administrador (Invisible para Pesadores)
+              </span>
+              <h2 className="mt-1 font-display text-sm font-extrabold uppercase tracking-wider text-white sm:text-base">
+                Backup Silencioso de Registros Borrados ({auditoriaEliminaciones.length})
+              </h2>
+              <p className="text-xs text-slate-400">
+                Cada vez que un pesador borra una pesada o devolución para corregirla, aquí queda guardado
+                automáticamente el respaldo original con su hora exacta, peso y quién la eliminó.
+              </p>
+            </div>
+          </div>
+
+          {auditoriaEliminaciones.length === 0 ? (
+            <div className="p-10 text-center text-xs text-slate-400">
+              No se han eliminado pesadas ni devoluciones todavía. Cuando alguien borre un registro,
+              aparecerá automáticamente aquí con todos los datos originales.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left font-mono text-xs">
+                <thead>
+                  <tr className="border-b border-slate-800 bg-[#0c1220] text-[10px] uppercase text-slate-400">
+                    <th className="px-3 py-2 text-rose-300">Hora Borrado</th>
+                    <th className="px-3 py-2 text-amber-300">Hora Orig.</th>
+                    <th className="px-3 py-2">Eliminado Por</th>
+                    <th className="px-3 py-2">Tipo</th>
+                    <th className="px-3 py-2">Cliente</th>
+                    <th className="px-3 py-2">Mod. / Prod.</th>
+                    <th className="px-3 py-2 text-right">Jabas / Und.</th>
+                    <th className="px-3 py-2 text-right">Bruto</th>
+                    <th className="px-3 py-2 text-right text-rose-300">P. Final</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/70">
+                  {auditoriaEliminaciones.map((a) => (
+                    <tr key={a.id} className="hover:bg-slate-800/30">
+                      <td className="whitespace-nowrap px-3 py-2 font-bold text-rose-300">
+                        {a.eliminadoFechaHora}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-amber-300">
+                        {extractHora(a.fechaHoraOriginal)}
+                      </td>
+                      <td className="px-3 py-2 font-sans text-white">
+                        <strong>{a.eliminadoPorNombre}</strong>
+                        <span className="ml-1.5 rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[9px] uppercase text-slate-300">
+                          {a.eliminadoPorRol}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2">
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                            a.tipoRegistro === 'PESADA'
+                              ? 'bg-amber-500/20 text-amber-200'
+                              : 'bg-rose-500/20 text-rose-200'
+                          }`}
+                        >
+                          {a.tipoRegistro}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2 font-sans font-semibold text-white">
+                        {a.clienteNombre}
+                        {a.esAdicional && (
+                          <span className="ml-1 rounded bg-violet-500/25 px-1 py-0.5 font-mono text-[9px] text-violet-200">
+                            ADIC
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 text-slate-300">
+                        {a.modalidad} · {a.producto}
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        {a.jabas}j / {a.aves}u
+                      </td>
+                      <td className="px-3 py-2 text-right text-slate-300">{fmtNum(a.pesoBruto, 1)}</td>
+                      <td className="px-3 py-2 text-right font-bold text-rose-300">
+                        {fmtNum(a.pesoNeto, 1)} kg
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* SUBTAB 4: PERSONAL / PESADORES */}
       {subTab === 'personal' && (
         <div className="grid min-w-0 gap-5 lg:grid-cols-5">
           <form onSubmit={handleNewUser} className="glass-panel min-w-0 space-y-3 rounded-2xl p-5 lg:col-span-2">

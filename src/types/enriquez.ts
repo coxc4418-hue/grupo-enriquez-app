@@ -150,6 +150,33 @@ export interface DevolucionItem {
   creadoMs: number;
 }
 
+export interface EliminacionAuditItem {
+  id: string;
+  jornadaId: string;
+  jornadaCodigo: string;
+  tipoRegistro: 'PESADA' | 'DEVOLUCION';
+  registroOriginalId: string;
+  clienteNombre: string;
+  origenPlaca: string;
+  modalidad: ModalidadPollo;
+  esAdicional?: boolean;
+  producto: ProductoTipo;
+  jabas: number;
+  aves: number;
+  pesoBruto: number;
+  taraTotal: number;
+  pesoNeto: number;
+  motivo?: string;
+  detalle?: string;
+  fechaHoraOriginal: string;
+  registradoPor: string;
+  eliminadoPorUid: string;
+  eliminadoPorNombre: string;
+  eliminadoPorRol: UserRole;
+  eliminadoFechaHora: string;
+  eliminadoMs: number;
+}
+
 export interface JabaMovimiento {
   id: string;
   jornadaId: string;

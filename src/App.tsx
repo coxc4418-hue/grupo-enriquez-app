@@ -46,6 +46,7 @@ import {
   type AppConfig,
   type Cliente,
   type DevolucionItem,
+  type EliminacionAuditItem,
   type JabaMovimiento,
   type Jornada,
   type ModalidadPollo,
@@ -198,6 +199,7 @@ function AppContent() {
   const [allPesadas, setAllPesadas] = useState<PesadaItem[]>([]);
   const [allDevoluciones, setAllDevoluciones] = useState<DevolucionItem[]>([]);
   const [allJabasMovs, setAllJabasMovs] = useState<JabaMovimiento[]>([]);
+  const [allAuditoria, setAllAuditoria] = useState<EliminacionAuditItem[]>([]);
 
   const [toast, setToast] = useState<string | null>(null);
   const notify = (msg: string) => setToast(msg);
@@ -481,6 +483,22 @@ function AppContent() {
 
     return () => unsubs.forEach((u) => u());
   }, [fbUser]);
+
+  // Suscripción exclusiva del Administrador a la auditoría silenciosa de registros eliminados
+  useEffect(() => {
+    if (!fbUser || account?.rol !== 'admin') {
+      setAllAuditoria([]);
+      return;
+    }
+    const unsub = onSnapshot(collection(db, 'auditoria_eliminaciones'), (q) => {
+      setAllAuditoria(
+        q.docs
+          .map((d) => d.data() as EliminacionAuditItem)
+          .sort((a, b) => (b.eliminadoMs || 0) - (a.eliminadoMs || 0)),
+      );
+    });
+    return () => unsub();
+  }, [fbUser, account?.rol]);
 
   const activeJornada = useMemo(
     () => jornadas.find((j) => j.id === selectedJornadaId) || null,
@@ -986,6 +1004,80 @@ function AppContent() {
     notify(`Movimiento de jabas registrado (${data.tipo}: ${data.cantidad}).`);
   };
 
+  const handleDeletePesadaWithBackup = async (id: string) => {
+    const orig = allPesadas.find((x) => x.id === id);
+    if (orig) {
+      const p = nowPeruParts();
+      const jor = jornadas.find((j) => j.id === orig.jornadaId);
+      const audId = `aud-pes-${Date.now()}`;
+      const audItem: EliminacionAuditItem = {
+        id: audId,
+        jornadaId: orig.jornadaId,
+        jornadaCodigo: jor?.codigo || orig.jornadaId,
+        tipoRegistro: 'PESADA',
+        registroOriginalId: orig.id,
+        clienteNombre: orig.clienteNombre,
+        origenPlaca: orig.origenPlaca,
+        modalidad: orig.modalidad === 'BENEFICIADO' ? 'BENEFICIADO' : 'VIVO',
+        esAdicional: Boolean(orig.esAdicional),
+        producto: orig.producto,
+        jabas: orig.jabas,
+        aves: orig.aves,
+        pesoBruto: orig.pesoBruto,
+        taraTotal: orig.taraTotal,
+        pesoNeto: orig.pesoNeto,
+        fechaHoraOriginal: orig.fechaHora,
+        registradoPor: orig.pesadorNombre,
+        eliminadoPorUid: account.uid,
+        eliminadoPorNombre: account.nombre,
+        eliminadoPorRol: account.rol,
+        eliminadoFechaHora: p.fechaCortaHora,
+        eliminadoMs: Date.now(),
+      };
+      // Respaldo silencioso (invisible para el pesador, solo visible para el Admin)
+      await commitOfflineSafe(setDoc(doc(db, 'auditoria_eliminaciones', audId), audItem));
+    }
+    await commitOfflineSafe(deleteDoc(doc(db, 'pesadas', id)));
+    notify('Pesada eliminada.');
+  };
+
+  const handleDeleteDevolucionWithBackup = async (id: string) => {
+    const orig = allDevoluciones.find((x) => x.id === id);
+    if (orig) {
+      const p = nowPeruParts();
+      const jor = jornadas.find((j) => j.id === orig.jornadaId);
+      const audId = `aud-dev-${Date.now()}`;
+      const audItem: EliminacionAuditItem = {
+        id: audId,
+        jornadaId: orig.jornadaId,
+        jornadaCodigo: jor?.codigo || orig.jornadaId,
+        tipoRegistro: 'DEVOLUCION',
+        registroOriginalId: orig.id,
+        clienteNombre: orig.clienteNombre,
+        origenPlaca: orig.origenPlaca,
+        modalidad: orig.modalidad === 'BENEFICIADO' ? 'BENEFICIADO' : 'VIVO',
+        producto: orig.producto,
+        jabas: orig.jabas,
+        aves: orig.aves,
+        pesoBruto: orig.pesoBruto,
+        taraTotal: orig.taraTotal,
+        pesoNeto: orig.pesoNeto,
+        motivo: orig.motivo,
+        detalle: orig.detalle || '',
+        fechaHoraOriginal: orig.fechaHora,
+        registradoPor: orig.pesadorNombre,
+        eliminadoPorUid: account.uid,
+        eliminadoPorNombre: account.nombre,
+        eliminadoPorRol: account.rol,
+        eliminadoFechaHora: p.fechaCortaHora,
+        eliminadoMs: Date.now(),
+      };
+      await commitOfflineSafe(setDoc(doc(db, 'auditoria_eliminaciones', audId), audItem));
+    }
+    await commitOfflineSafe(deleteDoc(doc(db, 'devoluciones', id)));
+    notify('Devolución eliminada.');
+  };
+
   const handleExportForJornada = async (jornada: Jornada, sendEmail: boolean) => {
     const bundle = {
       jornada,
@@ -995,6 +1087,9 @@ function AppContent() {
       pesadas: allPesadas.filter((x) => x.jornadaId === jornada.id),
       devoluciones: allDevoluciones.filter((x) => x.jornadaId === jornada.id),
       jabasMovs: allJabasMovs.filter((x) => x.jornadaId === jornada.id),
+      auditoriaEliminaciones: isAdmin
+        ? allAuditoria.filter((x) => x.jornadaId === jornada.id)
+        : undefined,
     };
     if (!sendEmail) {
       const { fileName } = downloadEnriquezExcel(bundle);
@@ -1304,6 +1399,7 @@ function AppContent() {
             allPedidos={allPedidos}
             allPesadas={allPesadas}
             allDevoluciones={allDevoluciones}
+            auditoriaEliminaciones={allAuditoria}
             onSelectJornadaAndView={(jid) => {
               setSelectedJornadaId(jid);
               setActiveTab('resumen');
@@ -1388,17 +1484,9 @@ function AppContent() {
               notify('Pedido eliminado.');
             }}
             onAddPesada={handleAddPesada}
-            onDeletePesada={async (id) => {
-              if (!isAdmin) return;
-              await commitOfflineSafe(deleteDoc(doc(db, 'pesadas', id)));
-              notify('Pesada eliminada.');
-            }}
+            onDeletePesada={handleDeletePesadaWithBackup}
             onAddDevolucion={handleAddDevolucion}
-            onDeleteDevolucion={async (id) => {
-              if (!isAdmin) return;
-              await commitOfflineSafe(deleteDoc(doc(db, 'devoluciones', id)));
-              notify('Devolución eliminada.');
-            }}
+            onDeleteDevolucion={handleDeleteDevolucionWithBackup}
             onNotify={notify}
           />
         )}
