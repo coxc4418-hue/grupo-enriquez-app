@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  CalendarClock,
   ChevronDown,
   ClipboardList,
   Clock,
   Eye,
   PackagePlus,
+  RefreshCw,
   Scale,
   Search,
   Trash2,
@@ -48,6 +50,7 @@ interface OperacionViewProps {
   onGoCatalogos: () => void;
   onGoJornadas: () => void;
   onGoAdminProgramacion?: () => void;
+  onRefreshJornada?: () => Promise<void>;
   onAddStock: (data: {
     origenId: string;
     origenPlaca: string;
@@ -115,8 +118,20 @@ export function OperacionView(props: OperacionViewProps) {
     onGoCatalogos,
     onGoJornadas,
     onGoAdminProgramacion,
+    onRefreshJornada,
     onNotify,
   } = props;
+
+  const [refreshingJor, setRefreshingJor] = useState(false);
+  const triggerRefreshJornada = async () => {
+    if (!onRefreshJornada || refreshingJor) return;
+    setRefreshingJor(true);
+    try {
+      await onRefreshJornada();
+    } finally {
+      setRefreshingJor(false);
+    }
+  };
 
   const [modalidad, setModalidad] = useState<ModalidadPollo>('BENEFICIADO');
   const [tipoPedido, setTipoPedido] = useState<TipoPedido>('ADICIONAL');
@@ -251,7 +266,7 @@ export function OperacionView(props: OperacionViewProps) {
             ? 'El sistema requiere una jornada abierta para registrar Stock, Pedidos, Pesadas o Devoluciones.'
             : 'El Administrador debe abrir la jornada del día y cargar el Pedido Global para comenzar a pesar.'}
         </p>
-        {isAdmin && (
+        {isAdmin ? (
           <button
             type="button"
             onClick={onGoJornadas}
@@ -259,7 +274,17 @@ export function OperacionView(props: OperacionViewProps) {
           >
             Abrir Jornada
           </button>
-        )}
+        ) : onRefreshJornada ? (
+          <button
+            type="button"
+            disabled={refreshingJor}
+            onClick={triggerRefreshJornada}
+            className="mt-4 inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 px-5 py-2.5 text-xs font-extrabold text-slate-950 shadow-lg disabled:opacity-50"
+          >
+            <RefreshCw className={`h-4 w-4 ${refreshingJor ? 'animate-spin' : ''}`} />
+            {refreshingJor ? 'Actualizando Jornada...' : 'Actualizar Jornada'}
+          </button>
+        ) : null}
       </div>
     );
   }
@@ -391,6 +416,32 @@ export function OperacionView(props: OperacionViewProps) {
 
   return (
     <section className="space-y-4">
+      {/* Barra de Verificación de Fecha de Jornada + Botón Actualizar Jornada */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-amber-400/35 bg-[#0f172a] px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <CalendarClock className="h-4 w-4 shrink-0 text-amber-400" />
+          <span className="font-mono text-[11px] font-bold text-slate-300">
+            JORNADA:{' '}
+            <strong className="text-amber-300">{jornada.fechaRegistro}</strong> · Zona{' '}
+            <strong className="text-white">{jornada.sedeNombre}</strong>
+          </span>
+          <span className="hidden rounded bg-slate-800 px-2 py-0.5 font-mono text-[10px] text-slate-400 sm:inline">
+            {jornada.codigo}
+          </span>
+        </div>
+        {onRefreshJornada && (
+          <button
+            type="button"
+            disabled={refreshingJor}
+            onClick={triggerRefreshJornada}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/45 bg-emerald-500/15 px-3 py-1.5 font-mono text-[11px] font-extrabold text-emerald-200 transition hover:bg-emerald-500/25 active:scale-[0.98] disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshingJor ? 'animate-spin' : ''}`} />
+            {refreshingJor ? 'Actualizando...' : 'Actualizar Jornada'}
+          </button>
+        )}
+      </div>
+
       {/* Top Context Strip + Master Modalidad Switch (BENEFICIADO vs POLLO VIVO) */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-800 bg-[#131b2c] px-3.5 py-2.5 text-xs">
         <div className="flex items-center gap-2">
@@ -400,7 +451,7 @@ export function OperacionView(props: OperacionViewProps) {
           {mode === 'devolucion' && <AlertTriangle className="h-4 w-4 text-rose-400" />}
           <span className="font-display text-sm font-extrabold uppercase tracking-wider text-white">
             {mode === 'pesada'
-              ? 'Balanza / Pesadas'
+              ? 'Despacho / Pesada'
               : mode === 'stock'
                 ? 'Ingreso de Stock'
                 : mode === 'pedidos'
@@ -412,17 +463,6 @@ export function OperacionView(props: OperacionViewProps) {
         <div className="grid grid-cols-2 rounded-xl border border-slate-700 bg-[#090d16] p-0.5">
           <button
             type="button"
-            onClick={() => setModalidad('BENEFICIADO')}
-            className={`rounded-lg px-3 py-1.5 text-[11px] font-extrabold transition ${
-              modalidad === 'BENEFICIADO'
-                ? 'bg-emerald-500 text-slate-950 shadow'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            BENEFICIADO (+{Math.round((config.aumentoBeneficiadoPorPolloKg ?? 0.2) * 1000)}g)
-          </button>
-          <button
-            type="button"
             onClick={() => setModalidad('VIVO')}
             className={`rounded-lg px-3 py-1.5 text-[11px] font-extrabold transition ${
               modalidad === 'VIVO'
@@ -431,6 +471,17 @@ export function OperacionView(props: OperacionViewProps) {
             }`}
           >
             POLLO VIVO
+          </button>
+          <button
+            type="button"
+            onClick={() => setModalidad('BENEFICIADO')}
+            className={`rounded-lg px-3 py-1.5 text-[11px] font-extrabold transition ${
+              modalidad === 'BENEFICIADO'
+                ? 'bg-emerald-500 text-slate-950 shadow'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            BENEFICIADO (+{Math.round((config.aumentoBeneficiadoPorPolloKg ?? 0.2) * 1000)}g)
           </button>
         </div>
       </div>

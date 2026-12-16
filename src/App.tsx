@@ -35,6 +35,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   onSnapshot,
   setDoc,
   updateDoc,
@@ -603,19 +604,26 @@ function AppContent() {
     notify('Origen eliminado.');
   };
 
-  const handleOpenJornada = async (sede: Sede) => {
+  const handleOpenJornada = async (sede: Sede, fechaDespachoIso?: string) => {
     if (jornadas.some((j) => j.estado === 'A')) {
       notify('Ya existe una jornada abierta. Ciérrala antes de abrir una nueva.');
       return;
     }
     const p = nowPeruParts();
+    const horaPart = p.fechaHoraLarga.split(' ')[1] || '00:00:00';
+    const horaCompact = horaPart.replace(/:/g, '');
+    const customDate =
+      fechaDespachoIso && /^\d{4}-\d{2}-\d{2}$/.test(fechaDespachoIso)
+        ? fechaDespachoIso.replace(/-/g, '/')
+        : p.fechaCorta;
+    const codigoAuto = `${customDate.replace(/\//g, '')}-${horaCompact}`;
     const id = `jor-${Date.now()}`;
     const j: Jornada = {
       id,
-      codigo: p.codigo,
-      fechaInicio: p.fechaHoraLarga,
+      codigo: codigoAuto,
+      fechaInicio: `${customDate} ${horaPart}`,
       fechaFin: null,
-      fechaRegistro: p.fechaCorta,
+      fechaRegistro: customDate,
       sedeId: sede.id,
       sedeNombre: sede.nombre,
       pesadorUid: account.uid,
@@ -628,7 +636,7 @@ function AppContent() {
     if (activeTab !== 'admin') {
       setActiveTab('resumen');
     }
-    notify(`Jornada ${j.codigo} abierta en Sede ${sede.nombre}.`);
+    notify(`Jornada ${j.codigo} abierta · Fecha ${j.fechaRegistro} · Zona ${sede.nombre}.`);
   };
 
   const handleCloseJornada = async (jornada: Jornada) => {
@@ -640,6 +648,85 @@ function AppContent() {
       }),
     );
     notify(`Jornada ${jornada.codigo} cerrada correctamente.`);
+  };
+
+  const handleReactivateJornada = async (jornada: Jornada) => {
+    if (!isAdmin) {
+      notify('Solo el Administrador puede reactivar una jornada.');
+      return;
+    }
+    const otherOpen = jornadas.find((j) => j.estado === 'A' && j.id !== jornada.id);
+    if (otherOpen) {
+      notify(`Ya existe una jornada abierta (${otherOpen.codigo}). Ciérrala primero para reactivar esta.`);
+      return;
+    }
+    await commitOfflineSafe(
+      updateDoc(doc(db, 'jornadas', jornada.id), {
+        estado: 'A',
+        fechaFin: null,
+      }),
+    );
+    setSelectedJornadaId(jornada.id);
+    notify(`Jornada ${jornada.codigo} reactivada (ABIERTA) · Zona ${jornada.sedeNombre}.`);
+  };
+
+  const handleUpdateJornada = async (
+    jornada: Jornada,
+    patch: { fechaDespachoIso: string; sede: Sede },
+  ) => {
+    if (!isAdmin) {
+      notify('Solo el Administrador puede modificar una jornada.');
+      return;
+    }
+    const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(patch.fechaDespachoIso)
+      ? patch.fechaDespachoIso.replace(/-/g, '/')
+      : jornada.fechaRegistro;
+    const horaPart = jornada.fechaInicio.split(' ')[1] || '00:00:00';
+    const horaSuffix = jornada.codigo.split('-')[1] || horaPart.replace(/:/g, '');
+    const nextCodigo = `${cleanDate.replace(/\//g, '')}-${horaSuffix}`;
+    await commitOfflineSafe(
+      updateDoc(doc(db, 'jornadas', jornada.id), {
+        codigo: nextCodigo,
+        fechaRegistro: cleanDate,
+        fechaInicio: `${cleanDate} ${horaPart}`,
+        sedeId: patch.sede.id,
+        sedeNombre: patch.sede.nombre,
+      }),
+    );
+    notify(`Jornada modificada: Fecha ${cleanDate} · Zona ${patch.sede.nombre} (${nextCodigo}).`);
+  };
+
+  const handleRefreshJornada = async () => {
+    try {
+      const [jSnap, cSnap, oSnap] = await Promise.all([
+        getDocs(collection(db, 'jornadas')),
+        getDocs(collection(db, 'clientes')),
+        getDocs(collection(db, 'origenes')),
+      ]);
+      const jList = jSnap.docs
+        .map((d) => d.data() as Jornada)
+        .sort((a, b) => (b.creadoMs || 0) - (a.creadoMs || 0));
+      setJornadas(jList);
+      setClientes(
+        cSnap.docs.map((d) => d.data() as Cliente).sort((a, b) => a.nombre.localeCompare(b.nombre)),
+      );
+      setOrigenes(
+        oSnap.docs.map((d) => d.data() as OrigenCamion).sort((a, b) => a.placa.localeCompare(b.placa)),
+      );
+      const open = jList.find((j) => j.estado === 'A') || jList[0] || null;
+      if (open) {
+        setSelectedJornadaId(open.id);
+        const pg = open.pedidoGlobal;
+        const pgMsg = pg
+          ? ` · Vivo ${pg.vivoJabasMacho}M/${pg.vivoJabasHembra}H j · Benef ${Math.max(0, pg.totalJabasMacho - pg.vivoJabasMacho) * pg.avesPorJabaMacho}M/${Math.max(0, pg.totalJabasHembra - pg.vivoJabasHembra) * pg.avesPorJabaHembra}H und`
+          : '';
+        notify(`Jornada actualizada: ${open.fechaRegistro} · Zona ${open.sedeNombre}${pgMsg}`);
+      } else {
+        notify('Sin jornada abierta todavía. El Administrador debe abrir la jornada.');
+      }
+    } catch {
+      notify('Trabajando con datos locales sincronizados (revisa tu señal si esperas cambios nuevos).');
+    }
   };
 
   const handleSavePedidoGlobal = async (
@@ -1223,6 +1310,8 @@ function AppContent() {
             }}
             onOpenJornada={handleOpenJornada}
             onCloseJornada={handleCloseJornada}
+            onReactivateJornada={handleReactivateJornada}
+            onUpdateJornada={handleUpdateJornada}
             onSendProgramacionBatch={handleSendProgramacionBatch}
             onSavePedidoGlobal={handleSavePedidoGlobal}
             onExportJornada={handleExportForJornada}
@@ -1261,6 +1350,8 @@ function AppContent() {
             }}
             onOpenJornada={handleOpenJornada}
             onCloseJornada={handleCloseJornada}
+            onReactivateJornada={handleReactivateJornada}
+            onUpdateJornada={handleUpdateJornada}
             onAddSedeQuick={handleAddSede}
           />
         )}
@@ -1283,6 +1374,7 @@ function AppContent() {
             onGoCatalogos={() => setActiveTab(isAdmin ? 'catalogos' : 'pesada')}
             onGoJornadas={() => setActiveTab(isAdmin ? 'jornada' : 'pesada')}
             onGoAdminProgramacion={() => setActiveTab('admin')}
+            onRefreshJornada={handleRefreshJornada}
             onAddStock={handleAddStock}
             onDeleteStock={async (id) => {
               if (!isAdmin) return;

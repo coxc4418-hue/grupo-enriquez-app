@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -6,6 +6,8 @@ import {
   Download,
   Lock,
   Mail,
+  Pencil,
+  RotateCcw,
   Save,
   Scale,
   Send,
@@ -13,6 +15,7 @@ import {
   ShieldCheck,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import type {
   AppConfig,
@@ -42,8 +45,10 @@ interface AdminDashboardViewProps {
   allPesadas: PesadaItem[];
   allDevoluciones: DevolucionItem[];
   onSelectJornadaAndView: (jornadaId: string) => void;
-  onOpenJornada: (sede: Sede) => Promise<void>;
+  onOpenJornada: (sede: Sede, fechaDespachoIso?: string) => Promise<void>;
   onCloseJornada: (jornada: Jornada) => Promise<void>;
+  onReactivateJornada: (jornada: Jornada) => Promise<void>;
+  onUpdateJornada: (jornada: Jornada, patch: { fechaDespachoIso: string; sede: Sede }) => Promise<void>;
   onSendProgramacionBatch: (
     jornadaId: string,
     items: { clienteId: string; clienteNombre: string; modalidad: ModalidadPollo; producto: ProductoTipo; jabas: number }[],
@@ -84,6 +89,8 @@ export function AdminDashboardView({
   onSelectJornadaAndView,
   onOpenJornada,
   onCloseJornada,
+  onReactivateJornada,
+  onUpdateJornada,
   onSendProgramacionBatch,
   onSavePedidoGlobal,
   onExportJornada,
@@ -97,17 +104,49 @@ export function AdminDashboardView({
   const openJornada = jornadas.find((j) => j.estado === 'A') || null;
   const [progModalidad, setProgModalidad] = useState<ModalidadPollo>('BENEFICIADO');
   const [progSedeId, setProgSedeId] = useState(sedes[0]?.id || '');
+  const [progFechaDespacho, setProgFechaDespacho] = useState(() => {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Lima',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(new Date());
+    const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+    return `${map.year}-${map.month}-${map.day}`;
+  });
   const [progDraft, setProgDraft] = useState<Record<string, { macho: string; hembra: string }>>({});
   const [sendingProg, setSendingProg] = useState(false);
 
-  // Pedido Global del día (Solo Admin)
-  const [pgTotalM, setPgTotalM] = useState(() => String(openJornada?.pedidoGlobal?.totalJabasMacho ?? ''));
-  const [pgTotalH, setPgTotalH] = useState(() => String(openJornada?.pedidoGlobal?.totalJabasHembra ?? ''));
-  const [pgVivoM, setPgVivoM] = useState(() => String(openJornada?.pedidoGlobal?.vivoJabasMacho ?? ''));
-  const [pgVivoH, setPgVivoH] = useState(() => String(openJornada?.pedidoGlobal?.vivoJabasHembra ?? ''));
-  const [pgAvesM, setPgAvesM] = useState(() => String(openJornada?.pedidoGlobal?.avesPorJabaMacho ?? config.avesPorJabaMacho ?? 7));
-  const [pgAvesH, setPgAvesH] = useState(() => String(openJornada?.pedidoGlobal?.avesPorJabaHembra ?? config.avesPorJabaHembra ?? 9));
+  // Modificar Jornada modal desde Panel Admin
+  const [editJor, setEditJor] = useState<Jornada | null>(null);
+  const [editJorFecha, setEditJorFecha] = useState('');
+  const [editJorSedeId, setEditJorSedeId] = useState('');
+  const [savingEditJor, setSavingEditJor] = useState(false);
+
+  // Pedido / Stock Global del día (Solo Admin) — Entrada directa VIVO (JM/JH) + BENEFICIADO (JM/JH)
+  const initPg = openJornada?.pedidoGlobal;
+  const [pgVivoM, setPgVivoM] = useState(() => (initPg ? String(initPg.vivoJabasMacho) : ''));
+  const [pgVivoH, setPgVivoH] = useState(() => (initPg ? String(initPg.vivoJabasHembra) : ''));
+  const [pgBenM, setPgBenM] = useState(() =>
+    initPg ? String(Math.max(0, initPg.totalJabasMacho - initPg.vivoJabasMacho)) : '',
+  );
+  const [pgBenH, setPgBenH] = useState(() =>
+    initPg ? String(Math.max(0, initPg.totalJabasHembra - initPg.vivoJabasHembra)) : '',
+  );
+  const [pgAvesM, setPgAvesM] = useState(() => String(initPg?.avesPorJabaMacho ?? config.avesPorJabaMacho ?? 7));
+  const [pgAvesH, setPgAvesH] = useState(() => String(initPg?.avesPorJabaHembra ?? config.avesPorJabaHembra ?? 9));
   const [savingPg, setSavingPg] = useState(false);
+
+  useEffect(() => {
+    const pg = openJornada?.pedidoGlobal;
+    if (!pg) return;
+    setPgVivoM(String(pg.vivoJabasMacho));
+    setPgVivoH(String(pg.vivoJabasHembra));
+    setPgBenM(String(Math.max(0, pg.totalJabasMacho - pg.vivoJabasMacho)));
+    setPgBenH(String(Math.max(0, pg.totalJabasHembra - pg.vivoJabasHembra)));
+    setPgAvesM(String(pg.avesPorJabaMacho || config.avesPorJabaMacho || 7));
+    setPgAvesH(String(pg.avesPorJabaHembra || config.avesPorJabaHembra || 9));
+  }, [openJornada?.id, openJornada?.pedidoGlobal?.actualizadoEn, config.avesPorJabaMacho, config.avesPorJabaHembra]);
 
   // Config form
   const [empresa, setEmpresa] = useState(config.empresa);
@@ -419,6 +458,28 @@ export function AdminDashboardView({
                         <Mail className="h-3.5 w-3.5" />
                         Enviar Correo
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditJor(j);
+                          setEditJorFecha((j.fechaRegistro || progFechaDespacho).replace(/\//g, '-'));
+                          setEditJorSedeId(j.sedeId || sedes[0]?.id || '');
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/10 px-2.5 py-1.5 text-xs font-bold text-amber-200 hover:bg-amber-500/20"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        Modificar
+                      </button>
+                      {j.estado === 'C' && (
+                        <button
+                          type="button"
+                          onClick={() => onReactivateJornada(j)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/45 bg-emerald-500/15 px-2.5 py-1.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500/25"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          Reactivar
+                        </button>
+                      )}
                       {j.estado === 'A' && (
                         <button
                           type="button"
@@ -451,16 +512,16 @@ export function AdminDashboardView({
         const draftTotal = draftTotalM + draftTotalH;
         const activeSede = sedes.find((s) => s.id === progSedeId) || sedes[0] || null;
 
-        const nTotalM = Math.max(0, Math.floor(Number(pgTotalM) || 0));
-        const nTotalH = Math.max(0, Math.floor(Number(pgTotalH) || 0));
-        const nVivoM = Math.min(nTotalM, Math.max(0, Math.floor(Number(pgVivoM) || 0)));
-        const nVivoH = Math.min(nTotalH, Math.max(0, Math.floor(Number(pgVivoH) || 0)));
+        const nVivoM = Math.max(0, Math.floor(Number(pgVivoM) || 0));
+        const nVivoH = Math.max(0, Math.floor(Number(pgVivoH) || 0));
+        const nBenM = Math.max(0, Math.floor(Number(pgBenM) || 0));
+        const nBenH = Math.max(0, Math.floor(Number(pgBenH) || 0));
+        const nTotalM = nVivoM + nBenM;
+        const nTotalH = nVivoH + nBenH;
         const nAvesM = Math.max(1, Math.floor(Number(pgAvesM) || config.avesPorJabaMacho || 7));
         const nAvesH = Math.max(1, Math.floor(Number(pgAvesH) || config.avesPorJabaHembra || 9));
-        const calcBenJabasM = Math.max(0, nTotalM - nVivoM);
-        const calcBenJabasH = Math.max(0, nTotalH - nVivoH);
-        const calcBenUndM = calcBenJabasM * nAvesM;
-        const calcBenUndH = calcBenJabasH * nAvesH;
+        const calcBenUndM = nBenM * nAvesM;
+        const calcBenUndH = nBenH * nAvesH;
 
         const handleSaveGlobal = async (e: FormEvent) => {
           e.preventDefault();
@@ -482,19 +543,20 @@ export function AdminDashboardView({
 
         return (
           <div className="space-y-4">
-            {/* BLOQUE PRINCIPAL: PEDIDO GLOBAL DEL DÍA (SOLO ADMINISTRADOR) */}
+            {/* BLOQUE PRINCIPAL: PEDIDO / STOCK GLOBAL DEL DÍA (SOLO ADMINISTRADOR) */}
             <div className="glass-panel rounded-2xl border border-amber-400/35 p-4 sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <span className="inline-block rounded-full bg-rose-500/20 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase text-rose-300">
-                    Solo Administrador
+                    Solo Administrador · Stock / Pedido Global
                   </span>
                   <h2 className="mt-1 font-display text-base font-extrabold text-white sm:text-lg">
-                    Pedido Global del Día (Vivo en Jabas → Beneficiado en Unidades)
+                    Pedido / Stock Global (VIVO en Jabas · BENEFICIADO en Jabas → Unidades)
                   </h2>
                   <p className="mt-0.5 text-xs text-slate-400">
-                    Ingresa el total de jabas Macho/Hembra y cuántas van para despacho Vivo. El sistema calcula
-                    automáticamente las unidades de Beneficiado y va descontando en tiempo real con cada pesada.
+                    Ingresa directo cuántas jabas van a <strong>VIVO (JM / JH)</strong> y cuántas van a{' '}
+                    <strong>BENEFICIADO (JM / JH)</strong>. Beneficiado se convierte automáticamente en unidades
+                    para descontarse en el cuadro central conforme van pesando.
                   </p>
                 </div>
               </div>
@@ -502,58 +564,56 @@ export function AdminDashboardView({
               {openJornada ? (
                 <form onSubmit={handleSaveGlobal} className="mt-4 space-y-4">
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
-                    <label className="block rounded-xl border border-sky-500/30 bg-[#0b101b] p-3">
-                      <span className="block font-mono text-[10px] font-bold uppercase text-sky-300">
-                        Total Jabas Macho
-                      </span>
-                      <input
-                        type="number"
-                        min="0"
-                        value={pgTotalM}
-                        onChange={(e) => setPgTotalM(e.target.value)}
-                        placeholder="Ej. 300"
-                        className="mt-1 w-full rounded-lg border border-slate-700 bg-[#121a2d] px-2.5 py-2 font-mono text-base font-bold text-white outline-none focus:border-sky-400"
-                      />
-                    </label>
-                    <label className="block rounded-xl border border-pink-500/30 bg-[#0b101b] p-3">
-                      <span className="block font-mono text-[10px] font-bold uppercase text-pink-300">
-                        Total Jabas Hembra
-                      </span>
-                      <input
-                        type="number"
-                        min="0"
-                        value={pgTotalH}
-                        onChange={(e) => setPgTotalH(e.target.value)}
-                        placeholder="Ej. 100"
-                        className="mt-1 w-full rounded-lg border border-slate-700 bg-[#121a2d] px-2.5 py-2 font-mono text-base font-bold text-white outline-none focus:border-pink-400"
-                      />
-                    </label>
-                    <label className="block rounded-xl border border-amber-500/35 bg-amber-500/5 p-3">
+                    <label className="block rounded-xl border border-amber-500/40 bg-amber-500/10 p-3">
                       <span className="block font-mono text-[10px] font-bold uppercase text-amber-300">
-                        Despacho Vivo Macho (j)
+                        VIVO · Macho (JM)
                       </span>
                       <input
                         type="number"
                         min="0"
-                        max={nTotalM || undefined}
                         value={pgVivoM}
                         onChange={(e) => setPgVivoM(e.target.value)}
                         placeholder="Ej. 100"
                         className="mt-1 w-full rounded-lg border border-amber-500/40 bg-[#121a2d] px-2.5 py-2 font-mono text-base font-bold text-amber-200 outline-none focus:border-amber-400"
                       />
                     </label>
-                    <label className="block rounded-xl border border-amber-500/35 bg-amber-500/5 p-3">
+                    <label className="block rounded-xl border border-amber-500/40 bg-amber-500/10 p-3">
                       <span className="block font-mono text-[10px] font-bold uppercase text-amber-300">
-                        Despacho Vivo Hembra (j)
+                        VIVO · Hembra (JH)
                       </span>
                       <input
                         type="number"
                         min="0"
-                        max={nTotalH || undefined}
                         value={pgVivoH}
                         onChange={(e) => setPgVivoH(e.target.value)}
                         placeholder="Ej. 50"
                         className="mt-1 w-full rounded-lg border border-amber-500/40 bg-[#121a2d] px-2.5 py-2 font-mono text-base font-bold text-amber-200 outline-none focus:border-amber-400"
+                      />
+                    </label>
+                    <label className="block rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3">
+                      <span className="block font-mono text-[10px] font-bold uppercase text-emerald-300">
+                        BENEF. · Macho (JM)
+                      </span>
+                      <input
+                        type="number"
+                        min="0"
+                        value={pgBenM}
+                        onChange={(e) => setPgBenM(e.target.value)}
+                        placeholder="Ej. 200"
+                        className="mt-1 w-full rounded-lg border border-emerald-500/40 bg-[#121a2d] px-2.5 py-2 font-mono text-base font-bold text-emerald-200 outline-none focus:border-emerald-400"
+                      />
+                    </label>
+                    <label className="block rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3">
+                      <span className="block font-mono text-[10px] font-bold uppercase text-emerald-300">
+                        BENEF. · Hembra (JH)
+                      </span>
+                      <input
+                        type="number"
+                        min="0"
+                        value={pgBenH}
+                        onChange={(e) => setPgBenH(e.target.value)}
+                        placeholder="Ej. 50"
+                        className="mt-1 w-full rounded-lg border border-emerald-500/40 bg-[#121a2d] px-2.5 py-2 font-mono text-base font-bold text-emerald-200 outline-none focus:border-emerald-400"
                       />
                     </label>
                     <label className="block rounded-xl border border-slate-800 bg-[#0b101b] p-3">
@@ -582,20 +642,27 @@ export function AdminDashboardView({
                     </label>
                   </div>
 
-                  {/* Vista previa del cálculo automático Vivo vs Beneficiado */}
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 font-mono text-xs">
-                      <p className="text-[10px] font-bold uppercase text-amber-300">Para Despacho VIVO</p>
+                  {/* Vista previa automática Total + Vivo + Beneficiado Unidades */}
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <div className="rounded-xl border border-slate-700 bg-[#0b101b] p-3 font-mono text-xs">
+                      <p className="text-[10px] font-bold uppercase text-slate-400">Stock Global Total (Auto)</p>
                       <p className="mt-1 text-sm font-extrabold text-white">
-                        {fmtInt(nVivoM)} jabas Macho · {fmtInt(nVivoH)} jabas Hembra
+                        {fmtInt(nTotalM)} JM · {fmtInt(nTotalH)} JH{' '}
+                        <span className="text-amber-300">({fmtInt(nTotalM + nTotalH)} j.)</span>
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 font-mono text-xs">
+                      <p className="text-[10px] font-bold uppercase text-amber-300">Despacho VIVO (Jabas)</p>
+                      <p className="mt-1 text-sm font-extrabold text-white">
+                        {fmtInt(nVivoM)} JM · {fmtInt(nVivoH)} JH
                       </p>
                     </div>
                     <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 font-mono text-xs">
                       <p className="text-[10px] font-bold uppercase text-emerald-300">
-                        Queda Automático para BENEFICIADO
+                        BENEFICIADO (Descuenta en Unidades)
                       </p>
                       <p className="mt-1 text-sm font-extrabold text-emerald-200">
-                        {fmtInt(calcBenUndM)} und. Macho ({calcBenJabasM}j × {nAvesM}) · {fmtInt(calcBenUndH)} und. Hembra ({calcBenJabasH}j × {nAvesH})
+                        {fmtInt(calcBenUndM)} u. M ({nBenM}j×{nAvesM}) · {fmtInt(calcBenUndH)} u. H ({nBenH}j×{nAvesH})
                       </p>
                     </div>
                   </div>
@@ -607,13 +674,13 @@ export function AdminDashboardView({
                       className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-400 to-amber-400 px-5 py-2.5 text-xs font-extrabold text-slate-950 shadow-lg hover:brightness-110 disabled:opacity-40"
                     >
                       <Save className="h-4 w-4" />
-                      {savingPg ? 'Guardando...' : 'Guardar Pedido Global en Vivo'}
+                      {savingPg ? 'Guardando...' : 'Guardar Pedido / Stock Global en Vivo'}
                     </button>
                   </div>
                 </form>
               ) : (
                 <p className="mt-3 text-xs text-amber-200">
-                  Abre primero una jornada abajo para cargar el Pedido Global del día.
+                  Abre primero una jornada abajo (con su fecha de despacho y zona) para cargar el Pedido / Stock Global.
                 </p>
               )}
             </div>
@@ -675,6 +742,13 @@ export function AdminDashboardView({
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="date"
+                      value={progFechaDespacho}
+                      onChange={(e) => setProgFechaDespacho(e.target.value)}
+                      className="rounded-xl border border-amber-400/40 bg-[#0b101b] px-3 py-2 font-mono text-xs font-bold text-white"
+                      title="Fecha de despacho (modificable)"
+                    />
                     {sedes.length > 0 && (
                       <select
                         value={activeSede?.id || ''}
@@ -683,7 +757,7 @@ export function AdminDashboardView({
                       >
                         {sedes.map((s) => (
                           <option key={s.id} value={s.id}>
-                            Sede {s.nombre}
+                            Zona {s.nombre}
                           </option>
                         ))}
                       </select>
@@ -691,7 +765,7 @@ export function AdminDashboardView({
                     <button
                       type="button"
                       disabled={!activeSede}
-                      onClick={() => activeSede && onOpenJornada(activeSede)}
+                      onClick={() => activeSede && onOpenJornada(activeSede, progFechaDespacho)}
                       className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-extrabold text-slate-950 disabled:opacity-40"
                     >
                       Abrir Jornada Ahora
@@ -1057,6 +1131,94 @@ export function AdminDashboardView({
             {savingCfg ? 'Guardando...' : 'Guardar Configuración Global'}
           </button>
         </form>
+      )}
+
+      {/* Modal: Modificar Fecha de Despacho y Zona de Jornada */}
+      {editJor && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm"
+          onClick={() => setEditJor(null)}
+        >
+          <div
+            className="w-full max-w-md overflow-hidden rounded-2xl border border-amber-400/40 bg-[#0f172a] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-800 bg-[#131c31] px-5 py-3.5">
+              <div>
+                <p className="font-mono text-[10px] font-bold uppercase text-amber-400">
+                  MODIFICAR JORNADA
+                </p>
+                <h3 className="font-display text-base font-extrabold text-white">{editJor.codigo}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditJor(null)}
+                className="rounded-lg bg-slate-800 p-1.5 text-slate-300 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-4 p-5">
+              <label className="block">
+                <span className="mb-1 block font-mono text-[10px] font-bold uppercase text-amber-300">
+                  Fecha de Despacho
+                </span>
+                <input
+                  type="date"
+                  value={editJorFecha}
+                  onChange={(e) => setEditJorFecha(e.target.value)}
+                  className="w-full rounded-xl border border-slate-700 bg-[#090d16] px-3 py-2.5 font-mono text-sm font-bold text-white outline-none focus:border-amber-400"
+                />
+              </label>
+
+              <label className="block">
+                <span className="mb-1 block font-mono text-[10px] font-bold uppercase text-slate-400">
+                  Zona / Sede
+                </span>
+                <select
+                  value={editJorSedeId}
+                  onChange={(e) => setEditJorSedeId(e.target.value)}
+                  className="w-full rounded-xl border border-slate-700 bg-[#090d16] px-3 py-2.5 text-sm font-semibold text-white outline-none focus:border-amber-400"
+                >
+                  {sedes.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.nombre}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditJor(null)}
+                  className="rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-bold text-slate-300"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={savingEditJor || !editJorFecha || sedes.length === 0}
+                  onClick={async () => {
+                    const sede = sedes.find((s) => s.id === editJorSedeId) || sedes[0];
+                    if (!sede) return;
+                    setSavingEditJor(true);
+                    try {
+                      await onUpdateJornada(editJor, { fechaDespachoIso: editJorFecha, sede });
+                      setEditJor(null);
+                    } finally {
+                      setSavingEditJor(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-amber-300 disabled:opacity-40"
+                >
+                  <Save className="h-4 w-4" />
+                  {savingEditJor ? 'Guardando...' : 'Guardar Cambios'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </section>
   );

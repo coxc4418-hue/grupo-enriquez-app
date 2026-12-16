@@ -260,6 +260,58 @@ export function PedidoGlobalBoard({
         </div>
       </div>
 
+      {/* Cuadro Detallado: Inicial | Despachado | Diferencia (Queda) */}
+      <div className="mt-3.5 overflow-x-auto rounded-xl border border-slate-800 bg-[#090e1a]">
+        <table className="w-full text-left font-mono text-xs">
+          <thead>
+            <tr className="border-b border-slate-800 bg-[#0f172a] text-[10px] uppercase text-slate-400">
+              <th className="px-3 py-2">Cuadro Detallado</th>
+              <th className="px-3 py-2 text-right">Stock / Pedido</th>
+              <th className="px-3 py-2 text-right">Despachado</th>
+              <th className="px-3 py-2 text-right text-amber-300">Diferencia (Queda)</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-800/70">
+            <tr>
+              <td className="px-3 py-2 font-sans font-bold text-amber-300">VIVO · Pollo Macho</td>
+              <td className="px-3 py-2 text-right text-white">{fmtInt(av.vivo.machoProgJabas)} jabas</td>
+              <td className="px-3 py-2 text-right text-slate-200">{fmtInt(av.vivo.machoDespJabas)} jabas</td>
+              <td className={`px-3 py-2 text-right font-extrabold ${av.vivo.machoRestJabas < 0 ? 'text-rose-400' : 'text-amber-300'}`}>
+                {fmtInt(av.vivo.machoRestJabas)} jabas
+              </td>
+            </tr>
+            <tr>
+              <td className="px-3 py-2 font-sans font-bold text-amber-200">VIVO · Pollo Hembra</td>
+              <td className="px-3 py-2 text-right text-white">{fmtInt(av.vivo.hembraProgJabas)} jabas</td>
+              <td className="px-3 py-2 text-right text-slate-200">{fmtInt(av.vivo.hembraDespJabas)} jabas</td>
+              <td className={`px-3 py-2 text-right font-extrabold ${av.vivo.hembraRestJabas < 0 ? 'text-rose-400' : 'text-amber-300'}`}>
+                {fmtInt(av.vivo.hembraRestJabas)} jabas
+              </td>
+            </tr>
+            <tr>
+              <td className="px-3 py-2 font-sans font-bold text-emerald-300">
+                BENEFICIADO · Pollo Macho <span className="font-mono text-[10px] text-slate-400">({av.beneficiado.machoJabasAsignadas}j)</span>
+              </td>
+              <td className="px-3 py-2 text-right text-white">{fmtInt(av.beneficiado.machoProgUnd)} und.</td>
+              <td className="px-3 py-2 text-right text-slate-200">{fmtInt(av.beneficiado.machoDespUnd)} und.</td>
+              <td className={`px-3 py-2 text-right font-extrabold ${av.beneficiado.machoRestUnd < 0 ? 'text-rose-400' : 'text-emerald-300'}`}>
+                {fmtInt(av.beneficiado.machoRestUnd)} und.
+              </td>
+            </tr>
+            <tr>
+              <td className="px-3 py-2 font-sans font-bold text-emerald-200">
+                BENEFICIADO · Pollo Hembra <span className="font-mono text-[10px] text-slate-400">({av.beneficiado.hembraJabasAsignadas}j)</span>
+              </td>
+              <td className="px-3 py-2 text-right text-white">{fmtInt(av.beneficiado.hembraProgUnd)} und.</td>
+              <td className="px-3 py-2 text-right text-slate-200">{fmtInt(av.beneficiado.hembraDespUnd)} und.</td>
+              <td className={`px-3 py-2 text-right font-extrabold ${av.beneficiado.hembraRestUnd < 0 ? 'text-rose-400' : 'text-emerald-300'}`}>
+                {fmtInt(av.beneficiado.hembraRestUnd)} und.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
       {/* Desglose por cliente (ejemplo: Pedrito despachó 30 j. M Vivo y 10 j. H Vivo) */}
       {!compact && av.porCliente.length > 0 && (
         <div className="mt-3.5 rounded-xl border border-slate-800 bg-[#090e1a] p-3">
