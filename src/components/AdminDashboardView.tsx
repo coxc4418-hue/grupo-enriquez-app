@@ -32,7 +32,7 @@ import type {
   UserAccount,
   UserRole,
 } from '../types/enriquez';
-import { computePedidosResumen, extractHora, fmtInt, fmtNum, modalidadOf } from '../utils/calculations';
+import { computePedidosResumen, extractHora, fmtInt, fmtNum, modalidadLabel, modalidadOf } from '../utils/calculations';
 import { PedidoGlobalBoard } from './PedidoGlobalBoard';
 
 interface AdminDashboardViewProps {
@@ -971,7 +971,7 @@ export function AdminDashboardView({
                         )}
                       </td>
                       <td className="px-3 py-2 text-slate-300">
-                        {a.modalidad} · {a.producto}
+                        {modalidadLabel(a)} · {a.producto}
                       </td>
                       <td className="px-3 py-2 text-right">
                         {a.jabas}j / {a.aves}u
@@ -1191,7 +1191,7 @@ export function AdminDashboardView({
                 onChange={(e) => setAumBenGrams(e.target.value)}
                 className="w-full rounded-xl border border-emerald-500/40 bg-[#0b101b] px-3 py-2 font-mono text-sm font-bold text-emerald-300 outline-none"
               />
-              <p className="mt-0.5 text-[10px] text-slate-400">Por defecto: 200 g (+0.200 kg por pollo entero)</p>
+              <p className="mt-0.5 text-[10px] text-slate-400">Por defecto: 200 g (+0.200 kg solo en Pollo Carne; Pollo Limpio siempre 0 g)</p>
             </div>
 
             <div>

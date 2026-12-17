@@ -21,7 +21,9 @@ import {
   computeStockSummary,
   extractFecha,
   extractHora,
+  modalidadLabel,
   modalidadOf,
+  tipoBeneficiadoOf,
 } from './calculations';
 
 export interface ExportBundleInput {
@@ -103,7 +105,7 @@ export function buildEnriquezWorkbook(input: ExportBundleInput): {
     ['Jornada', jornada.codigo, 'Sede', jornada.sedeNombre],
     ['Fecha Inicio', jornada.fechaInicio, 'Fecha Fin', jornada.fechaFin || 'EN CURSO'],
     ['Fecha Registro', jornada.fechaRegistro, 'Pesador', jornada.pesadorNombre],
-    ['Estado', jornada.estado === 'A' ? 'ABIERTA (A)' : 'CERRADA (C)', 'Aumento Beneficiado', `+${Math.round((config.aumentoBeneficiadoPorPolloKg ?? 0.2) * 1000)}g / pollo`],
+    ['Estado', jornada.estado === 'A' ? 'ABIERTA (A)' : 'CERRADA (C)', 'Aumento Beneficiado', `+${Math.round((config.aumentoBeneficiadoPorPolloKg ?? 0.2) * 1000)}g Pollo Carne (Limpio 0g)`],
     [],
     ...pedidoGlobalRows,
     ['1. STOCKS AVES (JABAS Y AVES)'],
@@ -214,13 +216,15 @@ export function buildEnriquezWorkbook(input: ExportBundleInput): {
   ];
   XLSX.utils.book_append_sheet(wb, wsResumen, 'Resumen_Jornada');
 
-  // SHEET 2: BENEFICIADO RESUMEN (con Tara, +Aumento 200g/pollo y Descuentos)
+  // SHEET 2: BENEFICIADO RESUMEN (Pollo Carne +200g, Pollo Limpio 0g y Descuentos)
   const wsBen = XLSX.utils.aoa_to_sheet([
-    ['RESUMEN POLLO BENEFICIADO (TARA + AUMENTO POR POLLO - DESCUENTOS)'],
-    ['Cliente', 'Jabas/Tinas', 'Pollos (Und)', 'P. Bruto (kg)', 'Tara (kg)', 'Neto Base (kg)', '+Aumento (kg)', 'SubTotal c/Aum (kg)', 'Devoluciones (kg)', 'FINAL A COBRAR (kg)'],
+    ['RESUMEN POLLO BENEFICIADO (CARNE +200g · LIMPIO 0g − DESCUENTOS)'],
+    ['Cliente', 'Jabas/Tinas', 'Pollos Carne', 'Pollos Limpio', 'Total Pollos', 'P. Bruto (kg)', 'Tara (kg)', 'Neto Base (kg)', '+Aumento Carne (kg)', 'SubTotal (kg)', 'Devoluciones (kg)', 'FINAL A COBRAR (kg)'],
     ...benSum.rows.map((r) => [
       r.clienteNombre,
       r.jabas,
+      r.pollosCarne,
+      r.pollosLimpio,
       r.pollos,
       Number(r.pesoBruto.toFixed(2)),
       Number(r.tara.toFixed(2)),
@@ -233,6 +237,8 @@ export function buildEnriquezWorkbook(input: ExportBundleInput): {
     [
       'TOTAL BENEFICIADO',
       benSum.total.jabas,
+      benSum.total.pollosCarne,
+      benSum.total.pollosLimpio,
       benSum.total.pollos,
       Number(benSum.total.pesoBruto.toFixed(2)),
       Number(benSum.total.tara.toFixed(2)),
@@ -243,21 +249,25 @@ export function buildEnriquezWorkbook(input: ExportBundleInput): {
       Number(benSum.total.pesoFinalCobrar.toFixed(2)),
     ],
   ]);
-  wsBen['!cols'] = Array(10).fill({ wch: 17 });
+  wsBen['!cols'] = Array(12).fill({ wch: 16 });
   XLSX.utils.book_append_sheet(wb, wsBen, 'Beneficiado_Resumen');
 
-  // SHEET 3: DETALLE DE PESADAS (con Fecha y Hora explícitas)
+  // SHEET 3: DETALLE DE PESADAS (con Fecha, Hora y Presentación: Vivo / Pollo Carne / Pollo Limpio)
   const sortedPesadas = [...pesadas].sort((a, b) => a.creadoMs - b.creadoMs);
   const wsPesadas = XLSX.utils.aoa_to_sheet([
-    ['N°', 'Fecha', 'Hora', 'Modalidad', 'Tipo', 'Cliente', 'Camión/Origen', 'Producto', 'Jabas', 'Aves/Und', 'P. Bruto (kg)', 'Tara (kg)', 'Neto Base (kg)', '+Aumento (kg)', 'P. Final (kg)', 'P. Prom (kg)', 'Pesador'],
+    ['N°', 'Fecha', 'Hora', 'Modalidad', 'Presentación', 'Tipo', 'Cliente', 'Camión/Origen', 'Producto', 'Jabas', 'Aves/Und', 'P. Bruto (kg)', 'Tara (kg)', 'Neto Base (kg)', '+Aumento (kg)', 'P. Final (kg)', 'P. Prom (kg)', 'Pesador'],
     ...sortedPesadas.map((p, idx) => {
-      const aum = p.aumentoTotalKg ?? 0;
+      const mod = modalidadOf(p);
+      const tipoBen = tipoBeneficiadoOf(p);
+      const aum = tipoBen === 'LIMPIO' ? 0 : (p.aumentoTotalKg ?? 0);
       const base = p.pesoNetoBase ?? Math.max(0, p.pesoNeto - aum);
+      const pres = mod === 'BENEFICIADO' ? (tipoBen === 'LIMPIO' ? 'POLLO LIMPIO' : 'POLLO CARNE') : 'POLLO VIVO';
       return [
         String(idx + 1).padStart(2, '0'),
         extractFecha(p.fechaHora),
         extractHora(p.fechaHora),
-        modalidadOf(p),
+        mod,
+        pres,
         p.esAdicional ? 'ADICIONAL' : 'PROGRAMADO',
         p.clienteNombre,
         p.origenPlaca,
@@ -279,6 +289,7 @@ export function buildEnriquezWorkbook(input: ExportBundleInput): {
     { wch: 10 },
     { wch: 11 },
     { wch: 13 },
+    { wch: 14 },
     { wch: 13 },
     { wch: 24 },
     { wch: 14 },
@@ -375,7 +386,7 @@ export function buildEnriquezWorkbook(input: ExportBundleInput): {
         a.eliminadoPorNombre,
         a.eliminadoPorRol.toUpperCase(),
         a.tipoRegistro,
-        a.modalidad,
+        modalidadLabel(a),
         a.esAdicional ? 'SI' : 'NO',
         a.clienteNombre,
         a.producto,

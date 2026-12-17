@@ -167,6 +167,7 @@ async function runUnitAndFlowTests() {
       origenId: 'cam-ben',
       origenPlaca: 'BENEFICIADO-01',
       modalidad: 'BENEFICIADO',
+      tipoBeneficiado: 'CARNE',
       esAdicional: false,
       producto: 'MACHO',
       jabas: 5,
@@ -192,6 +193,7 @@ async function runUnitAndFlowTests() {
       origenId: 'cam-ben',
       origenPlaca: 'BENEFICIADO-01',
       modalidad: 'BENEFICIADO',
+      tipoBeneficiado: 'LIMPIO',
       esAdicional: true,
       producto: 'MACHO',
       jabas: 2,
@@ -200,10 +202,10 @@ async function runUnitAndFlowTests() {
       taraTotal: 5,
       pesoBruto: 49,
       pesoNetoBase: 44,
-      aumentoPorPolloKg: 0.2,
-      aumentoTotalKg: 4, // 20 * 0.200
-      pesoNeto: 48, // 44 + 4
-      pesoPromedio: 48 / 20,
+      aumentoPorPolloKg: 0, // Pollo Limpio NO lleva aumento de 200g
+      aumentoTotalKg: 0,
+      pesoNeto: 44, // 49 - 5 (sin aumento)
+      pesoPromedio: 44 / 20,
       pesadorUid: 'uid-pesador-01',
       pesadorNombre: 'Pesador 01',
       fechaHora: '02/12 05:20:00',
@@ -289,9 +291,9 @@ async function runUnitAndFlowTests() {
   console.log('  [OK] Pedidos Programado vs Adicional');
 
   const pesCli = computePesadasPorCliente(pesadas);
-  assert.equal(Number(pesCli.total.pesoNeto.toFixed(2)), 268.0, 'Peso final total debe ser 268.00 kg');
-  assert.equal(Number(pesCli.total.aumentoKg.toFixed(2)), 14.0, 'Aumento beneficiado total debe ser +14.00 kg');
-  console.log('  [OK] Pesadas por Cliente (Vivo + Beneficiado +200g/pollo)');
+  assert.equal(Number(pesCli.total.pesoNeto.toFixed(2)), 264.0, 'Peso final total debe ser 264.00 kg (100 Vivo + 120 Carne + 44 Limpio)');
+  assert.equal(Number(pesCli.total.aumentoKg.toFixed(2)), 10.0, 'Aumento beneficiado total debe ser +10.00 kg (solo Pollo Carne)');
+  console.log('  [OK] Pesadas por Cliente (Vivo + Beneficiado Carne +200g + Beneficiado Limpio 0g)');
 
   const pesCliCam = computePesadasPorClienteCamion(pesadas);
   assert.equal(pesCliCam.length, 2, 'Debe haber 2 filas cliente-camion');
@@ -301,10 +303,12 @@ async function runUnitAndFlowTests() {
 
   const benSum = computeBeneficiadoResumen(pesadas, devoluciones);
   assert.equal(benSum.total.pollos, 70, 'Beneficiado total pollos = 70');
-  assert.equal(Number(benSum.total.aumentoKg.toFixed(2)), 14.0, 'Beneficiado aumento = 14 kg');
+  assert.equal(benSum.total.pollosCarne, 50, 'Beneficiado Pollo Carne = 50');
+  assert.equal(benSum.total.pollosLimpio, 20, 'Beneficiado Pollo Limpio = 20');
+  assert.equal(Number(benSum.total.aumentoKg.toFixed(2)), 10.0, 'Beneficiado aumento = 10 kg (solo Pollo Carne)');
   assert.equal(Number(benSum.total.devolucionesKg.toFixed(2)), 2.5, 'Beneficiado devoluciones = 2.5 kg');
-  assert.equal(Number(benSum.total.pesoFinalCobrar.toFixed(2)), 165.5, 'Beneficiado cobrable = 168 - 2.5 = 165.5 kg');
-  console.log('  [OK] Liquidación Pollo Beneficiado (+200g - devoluciones kg)');
+  assert.equal(Number(benSum.total.pesoFinalCobrar.toFixed(2)), 161.5, 'Beneficiado cobrable = 164 - 2.5 = 161.5 kg');
+  console.log('  [OK] Liquidación Pollo Beneficiado (Carne +200g, Limpio 0g − devoluciones kg)');
 
   const devSum = computeDevolucionesResumen(devoluciones);
   assert.equal(devSum.totalAves, 2, 'Devoluciones total aves = 2');
@@ -461,6 +465,9 @@ async function runUnitAndFlowTests() {
   assert.ok(!/cartuja/i.test(fileName + summaryText), 'No debe existir ninguna mención a Cartuja en Excel/resumen');
   const pesSheetRows = XLSX.utils.sheet_to_json(workbook.Sheets['Detalle_Pesadas'], { header: 1 }) as string[][];
   assert.equal(pesSheetRows[0][2], 'Hora', 'Hoja Detalle_Pesadas debe tener columna explícita Hora');
+  assert.equal(pesSheetRows[0][4], 'Presentación', 'Hoja Detalle_Pesadas debe incluir columna Presentación');
+  assert.ok(pesSheetRows.some((r) => r[4] === 'POLLO CARNE'), 'Detalle_Pesadas debe reportar POLLO CARNE');
+  assert.ok(pesSheetRows.some((r) => r[4] === 'POLLO LIMPIO'), 'Detalle_Pesadas debe reportar POLLO LIMPIO');
   assert.equal(pesSheetRows[pesSheetRows.length - 1][2], '06:48:33', 'Debe reportar la hora exacta en Detalle_Pesadas');
   const resSheetRows = XLSX.utils.sheet_to_json(workbook.Sheets['Resumen_Jornada'], { header: 1 }) as string[][];
   assert.ok(
@@ -486,7 +493,7 @@ async function runLiveHttpTests() {
     { url: 'https://app-grupo-enriquez.web.app/admin', label: 'App Panel Admin Route', expect: ['Grupo Enriquez'] },
     { url: 'https://app-grupo-enriquez.web.app/manifest.webmanifest', label: 'PWA Manifest Planta', expect: ['Grupo Enriquez'] },
     { url: 'https://app-grupo-enriquez.web.app/manifest-admin.webmanifest', label: 'PWA Manifest Admin', expect: ['Enriquez Admin'] },
-    { url: 'https://app-grupo-enriquez.web.app/sw.js', label: 'Service Worker v3.2.3', expect: ['grupo-enriquez-v3.2.3'] },
+    { url: 'https://app-grupo-enriquez.web.app/sw.js', label: 'Service Worker v3.2.4', expect: ['grupo-enriquez-v3.2.4'] },
   ];
 
   for (const item of urls) {

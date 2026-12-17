@@ -31,7 +31,9 @@ import {
   extractHora,
   fmtInt,
   fmtNum,
+  modalidadLabel,
   modalidadOf,
+  tipoBeneficiadoOf,
 } from '../utils/calculations';
 import { PedidoGlobalBoard } from './PedidoGlobalBoard';
 
@@ -311,12 +313,14 @@ export function JornadaResumenView({
                       <td className="px-3 py-2">
                         <span
                           className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                            modalidadOf(p) === 'BENEFICIADO'
-                              ? 'bg-emerald-500/20 text-emerald-300'
-                              : 'bg-amber-500/20 text-amber-300'
+                            tipoBeneficiadoOf(p) === 'LIMPIO'
+                              ? 'bg-cyan-500/20 text-cyan-300'
+                              : modalidadOf(p) === 'BENEFICIADO'
+                                ? 'bg-emerald-500/20 text-emerald-300'
+                                : 'bg-amber-500/20 text-amber-300'
                           }`}
                         >
-                          {modalidadOf(p)}
+                          {modalidadLabel(p)}
                         </span>
                       </td>
                       <td className={`px-3 py-2 font-bold ${p.producto === 'MACHO' ? 'text-sky-300' : 'text-pink-300'}`}>
@@ -342,7 +346,7 @@ export function JornadaResumenView({
         <div className="glass-panel min-w-0 overflow-hidden rounded-2xl border border-emerald-500/30">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-emerald-950/35 px-4 py-3">
             <h2 className="font-display text-xs font-bold uppercase tracking-wider text-emerald-300 sm:text-sm">
-              Resumen Pollo Beneficiado (+{Math.round((config.aumentoBeneficiadoPorPolloKg ?? 0.2) * 1000)}g/pollo − Descuentos)
+              Resumen Pollo Beneficiado (Carne +{Math.round((config.aumentoBeneficiadoPorPolloKg ?? 0.2) * 1000)}g · Limpio 0g − Descuentos)
             </h2>
             <span className="font-mono text-[10px] font-bold text-emerald-200">
               FINAL: {fmtNum(benSum.total.pesoFinalCobrar, 1)} kg
@@ -358,7 +362,7 @@ export function JornadaResumenView({
                   </span>
                 </div>
                 <p className="font-mono text-[10px] text-slate-400">
-                  {r.pollos} pollos · Base {fmtNum(r.pesoNetoBase, 1)} + Aum {fmtNum(r.aumentoKg, 1)}
+                  {r.pollosCarne} carne · {r.pollosLimpio} limpio · Base {fmtNum(r.pesoNetoBase, 1)} + Aum {fmtNum(r.aumentoKg, 1)}
                   {r.devolucionesKg > 0 ? ` − Dev ${fmtNum(r.devolucionesKg, 1)}` : ''}
                 </p>
               </div>
@@ -369,7 +373,8 @@ export function JornadaResumenView({
               <thead>
                 <tr className="border-b border-slate-800 bg-[#0c1220] text-[10px] uppercase text-slate-400">
                   <th className="px-4 py-2">Cliente</th>
-                  <th className="px-3 py-2 text-right">Pollos</th>
+                  <th className="px-3 py-2 text-right text-emerald-300">Carne</th>
+                  <th className="px-3 py-2 text-right text-cyan-300">Limpio</th>
                   <th className="px-3 py-2 text-right">Neto Base</th>
                   <th className="px-3 py-2 text-right text-amber-300">+Aumento</th>
                   <th className="px-3 py-2 text-right text-rose-300">−Devol.</th>
@@ -380,7 +385,8 @@ export function JornadaResumenView({
                 {benSum.rows.map((r) => (
                   <tr key={r.clienteNombre}>
                     <td className="px-4 py-2 font-sans font-semibold text-white">{r.clienteNombre}</td>
-                    <td className="px-3 py-2 text-right">{fmtInt(r.pollos)}</td>
+                    <td className="px-3 py-2 text-right text-emerald-200">{fmtInt(r.pollosCarne)}</td>
+                    <td className="px-3 py-2 text-right text-cyan-200">{fmtInt(r.pollosLimpio)}</td>
                     <td className="px-3 py-2 text-right text-slate-300">{fmtNum(r.pesoNetoBase, 1)}</td>
                     <td className="px-3 py-2 text-right text-amber-300">+{fmtNum(r.aumentoKg, 1)}</td>
                     <td className="px-3 py-2 text-right text-rose-300">−{fmtNum(r.devolucionesKg, 1)}</td>
@@ -389,7 +395,8 @@ export function JornadaResumenView({
                 ))}
                 <tr className="bg-emerald-500/15 font-extrabold text-white">
                   <td className="px-4 py-2">TOTAL BENEFICIADO</td>
-                  <td className="px-3 py-2 text-right">{fmtInt(benSum.total.pollos)}</td>
+                  <td className="px-3 py-2 text-right text-emerald-200">{fmtInt(benSum.total.pollosCarne)}</td>
+                  <td className="px-3 py-2 text-right text-cyan-200">{fmtInt(benSum.total.pollosLimpio)}</td>
                   <td className="px-3 py-2 text-right">{fmtNum(benSum.total.pesoNetoBase, 1)}</td>
                   <td className="px-3 py-2 text-right text-amber-300">+{fmtNum(benSum.total.aumentoKg, 1)}</td>
                   <td className="px-3 py-2 text-right text-rose-300">−{fmtNum(benSum.total.devolucionesKg, 1)}</td>

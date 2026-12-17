@@ -28,9 +28,19 @@ import {
   type PesadaItem,
   type ProductoTipo,
   type StockIngreso,
+  type TipoBeneficiado,
   type TipoPedido,
 } from '../types/enriquez';
-import { computeClienteAvance, extractFecha, extractHora, fmtInt, fmtNum, modalidadOf } from '../utils/calculations';
+import {
+  computeClienteAvance,
+  extractFecha,
+  extractHora,
+  fmtInt,
+  fmtNum,
+  modalidadLabel,
+  modalidadOf,
+  tipoBeneficiadoOf,
+} from '../utils/calculations';
 import { PedidoGlobalBoard } from './PedidoGlobalBoard';
 import { TactileNumpad } from './TactileNumpad';
 
@@ -76,6 +86,7 @@ interface OperacionViewProps {
     origenId: string;
     origenPlaca: string;
     modalidad: ModalidadPollo;
+    tipoBeneficiado?: TipoBeneficiado;
     esAdicional: boolean;
     producto: ProductoTipo;
     jabas: number;
@@ -134,6 +145,7 @@ export function OperacionView(props: OperacionViewProps) {
   };
 
   const [modalidad, setModalidad] = useState<ModalidadPollo>('BENEFICIADO');
+  const [tipoBeneficiado, setTipoBeneficiado] = useState<TipoBeneficiado>('CARNE');
   const [tipoPedido, setTipoPedido] = useState<TipoPedido>('ADICIONAL');
   const [esAdicional, setEsAdicional] = useState(false);
   const [producto, setProducto] = useState<ProductoTipo>('MACHO');
@@ -158,7 +170,10 @@ export function OperacionView(props: OperacionViewProps) {
   const [busy, setBusy] = useState(false);
 
   const motivosList = modalidad === 'BENEFICIADO' ? MOTIVOS_DEVOLUCION_BENEFICIADO : MOTIVOS_DEVOLUCION_VIVO;
-  const aumentoPorPolloKg = modalidad === 'BENEFICIADO' ? (config.aumentoBeneficiadoPorPolloKg ?? 0.2) : 0;
+  const aumentoPorPolloKg =
+    modalidad === 'BENEFICIADO' && tipoBeneficiado === 'CARNE'
+      ? (config.aumentoBeneficiadoPorPolloKg ?? 0.2)
+      : 0;
 
   useEffect(() => {
     if (!clienteId && clientes[0]) setClienteId(clientes[0].id);
@@ -387,6 +402,7 @@ export function OperacionView(props: OperacionViewProps) {
           origenId: effOrigen.id,
           origenPlaca: effOrigen.placa,
           modalidad,
+          tipoBeneficiado: modalidad === 'BENEFICIADO' ? tipoBeneficiado : undefined,
           esAdicional,
           producto,
           jabas: jabasNum,
@@ -500,7 +516,7 @@ export function OperacionView(props: OperacionViewProps) {
                 : 'text-slate-400 hover:text-white'
             }`}
           >
-            BENEFICIADO (+{Math.round((config.aumentoBeneficiadoPorPolloKg ?? 0.2) * 1000)}g)
+            POLLO BENEFICIADO
           </button>
         </div>
       </div>
@@ -644,6 +660,34 @@ export function OperacionView(props: OperacionViewProps) {
                 POLLO HEMBRA
               </button>
             </div>
+
+            {/* Sub-tipo de Despacho Beneficiado: POLLO CARNE (+200g) vs POLLO LIMPIO (Sin aumento 0g) */}
+            {mode === 'pesada' && modalidad === 'BENEFICIADO' && (
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTipoBeneficiado('CARNE')}
+                  className={`rounded-xl border px-3 py-2.5 text-xs font-extrabold tracking-wider transition ${
+                    tipoBeneficiado === 'CARNE'
+                      ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200 shadow-[0_0_20px_rgba(16,185,129,0.22)]'
+                      : 'border-slate-800 bg-[#0b101b] text-slate-400 hover:text-white'
+                  }`}
+                >
+                  POLLO CARNE (+{Math.round((config.aumentoBeneficiadoPorPolloKg ?? 0.2) * 1000)}g)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTipoBeneficiado('LIMPIO')}
+                  className={`rounded-xl border px-3 py-2.5 text-xs font-extrabold tracking-wider transition ${
+                    tipoBeneficiado === 'LIMPIO'
+                      ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200 shadow-[0_0_20px_rgba(34,211,238,0.22)]'
+                      : 'border-slate-800 bg-[#0b101b] text-slate-400 hover:text-white'
+                  }`}
+                >
+                  POLLO LIMPIO (Sin +200g)
+                </button>
+              </div>
+            )}
 
             {/* Tappable Numeric Fields */}
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
@@ -807,14 +851,22 @@ export function OperacionView(props: OperacionViewProps) {
 
                   <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3">
                     <span className="block font-mono text-[10px] uppercase text-emerald-300">
-                      {mode === 'pesada' && modalidad === 'BENEFICIADO' ? 'Peso Final (+Aum)' : 'Peso Neto'}
+                      {mode === 'pesada' && modalidad === 'BENEFICIADO'
+                        ? tipoBeneficiado === 'LIMPIO'
+                          ? 'Peso Final (Limpio)'
+                          : 'Peso Final (+Aum)'
+                        : 'Peso Neto'}
                     </span>
                     <span className="mt-1 block font-mono text-xl font-bold text-emerald-400">
                       {fmtNum(pesoNeto, 1)} kg
                     </span>
-                    {mode === 'pesada' && modalidad === 'BENEFICIADO' ? (
+                    {mode === 'pesada' && modalidad === 'BENEFICIADO' && tipoBeneficiado === 'CARNE' ? (
                       <span className="block font-mono text-[10px] text-emerald-200">
                         Base {fmtNum(pesoNetoBase, 1)} + {fmtNum(aumentoTotalKg, 1)} kg
+                      </span>
+                    ) : mode === 'pesada' && modalidad === 'BENEFICIADO' && tipoBeneficiado === 'LIMPIO' ? (
+                      <span className="block font-mono text-[10px] text-cyan-200">
+                        Sin aumento (+0g) · Prom: {fmtNum(pesoProm, 2)}
                       </span>
                     ) : mode === 'pesada' ? (
                       <span className="block font-mono text-[10px] text-slate-300">
@@ -1029,8 +1081,16 @@ export function OperacionView(props: OperacionViewProps) {
                       <div>
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-semibold text-white">{p.clienteNombre}</span>
-                          <span className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-bold ${modalidadOf(p) === 'BENEFICIADO' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}`}>
-                            {modalidadOf(p)}
+                          <span
+                            className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-bold ${
+                              tipoBeneficiadoOf(p) === 'LIMPIO'
+                                ? 'bg-cyan-500/20 text-cyan-300'
+                                : modalidadOf(p) === 'BENEFICIADO'
+                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                  : 'bg-amber-500/20 text-amber-300'
+                            }`}
+                          >
+                            {modalidadLabel(p)}
                           </span>
                           <span className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-bold ${p.tipoPedido === 'ADICIONAL' ? 'bg-violet-500/25 text-violet-200' : 'bg-sky-500/20 text-sky-300'}`}>
                             {p.tipoPedido === 'ADICIONAL' ? 'ADICIONAL' : 'PROGRAMADO'}
@@ -1068,8 +1128,16 @@ export function OperacionView(props: OperacionViewProps) {
                           </span>
                           <span className="font-semibold text-white">{p.clienteNombre}</span>
                           {isAdmin && <span className="font-mono text-[11px] text-slate-400">({p.origenPlaca})</span>}
-                          <span className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-bold ${modalidadOf(p) === 'BENEFICIADO' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}`}>
-                            {modalidadOf(p)}
+                          <span
+                            className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-bold ${
+                              tipoBeneficiadoOf(p) === 'LIMPIO'
+                                ? 'bg-cyan-500/20 text-cyan-300'
+                                : modalidadOf(p) === 'BENEFICIADO'
+                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                  : 'bg-amber-500/20 text-amber-300'
+                            }`}
+                          >
+                            {modalidadLabel(p)}
                           </span>
                           {p.esAdicional && (
                             <span className="rounded bg-violet-500/25 px-1.5 py-0.5 font-mono text-[9px] font-bold text-violet-200">
@@ -1294,6 +1362,7 @@ export function OperacionView(props: OperacionViewProps) {
                         <tr className="bg-[#090d16] text-[10px] uppercase text-slate-400">
                           <th className="px-2.5 py-2 text-left">N°</th>
                           <th className="px-2.5 py-2 text-left text-amber-300">Hora</th>
+                          <th className="px-2.5 py-2 text-left">Tipo</th>
                           <th className="px-2.5 py-2 text-right">Jabas</th>
                           <th className="px-2.5 py-2 text-right">Aves</th>
                           <th className="px-2.5 py-2 text-right">P.Bruto</th>
@@ -1311,6 +1380,19 @@ export function OperacionView(props: OperacionViewProps) {
                             </td>
                             <td className="px-2.5 py-1.5 font-bold text-amber-300">
                               {extractHora(r.fechaHora)}
+                            </td>
+                            <td className="px-2.5 py-1.5">
+                              <span
+                                className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${
+                                  tipoBeneficiadoOf(r) === 'LIMPIO'
+                                    ? 'bg-cyan-500/20 text-cyan-300'
+                                    : modalidadOf(r) === 'BENEFICIADO'
+                                      ? 'bg-emerald-500/20 text-emerald-300'
+                                      : 'bg-amber-500/20 text-amber-300'
+                                }`}
+                              >
+                                {modalidadLabel(r)}
+                              </span>
                             </td>
                             <td className="px-2.5 py-1.5 text-right">{r.jabas}</td>
                             <td className="px-2.5 py-1.5 text-right">{r.aves}</td>
@@ -1331,6 +1413,7 @@ export function OperacionView(props: OperacionViewProps) {
                         ))}
                         <tr className="bg-slate-800/70 font-bold text-white">
                           <td className="px-2.5 py-2">TOT</td>
+                          <td />
                           <td />
                           <td className="px-2.5 py-2 text-right">{sumJ}</td>
                           <td className="px-2.5 py-2 text-right">{sumA}</td>

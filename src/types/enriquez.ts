@@ -1,5 +1,6 @@
 export type ProductoTipo = 'MACHO' | 'HEMBRA';
 export type ModalidadPollo = 'VIVO' | 'BENEFICIADO';
+export type TipoBeneficiado = 'CARNE' | 'LIMPIO';
 export type TipoPedido = 'PROGRAMADO' | 'ADICIONAL';
 export type JornadaEstado = 'A' | 'C'; // A = Abierta, C = Cerrada
 export type UserRole = 'admin' | 'pesador';
@@ -110,6 +111,7 @@ export interface PesadaItem {
   origenId: string;
   origenPlaca: string;
   modalidad?: ModalidadPollo; // default 'VIVO'
+  tipoBeneficiado?: TipoBeneficiado; // 'CARNE' (+200g/pollo) | 'LIMPIO' (sin aumento 0g)
   esAdicional?: boolean; // marcado cuando se pesa sobre venta adicional
   producto: ProductoTipo;
   jabas: number;
@@ -159,6 +161,7 @@ export interface EliminacionAuditItem {
   clienteNombre: string;
   origenPlaca: string;
   modalidad: ModalidadPollo;
+  tipoBeneficiado?: TipoBeneficiado;
   esAdicional?: boolean;
   producto: ProductoTipo;
   jabas: number;

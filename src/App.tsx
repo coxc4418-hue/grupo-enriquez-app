@@ -56,6 +56,7 @@ import {
   type ProductoTipo,
   type Sede,
   type StockIngreso,
+  type TipoBeneficiado,
   type TipoPedido,
   type UserAccount,
   type UserRole,
@@ -882,6 +883,7 @@ function AppContent() {
     origenId: string;
     origenPlaca: string;
     modalidad: ModalidadPollo;
+    tipoBeneficiado?: TipoBeneficiado;
     esAdicional: boolean;
     producto: ProductoTipo;
     jabas: number;
@@ -895,7 +897,11 @@ function AppContent() {
     const id = `pes-${Date.now()}`;
     const taraTotal = Number((data.jabas * data.taraJaba).toFixed(2));
     const pesoNetoBase = Number(Math.max(0, data.pesoBruto - taraTotal).toFixed(2));
-    const aumUnit = data.modalidad === 'BENEFICIADO' ? Math.max(0, data.aumentoPorPolloKg) : 0;
+    const effTipoBen: TipoBeneficiado | undefined =
+      data.modalidad === 'BENEFICIADO' ? (data.tipoBeneficiado === 'LIMPIO' ? 'LIMPIO' : 'CARNE') : undefined;
+    // En Pollo Limpio nunca aplica el aumento de 200g; solo en Beneficiado Pollo Carne
+    const aumUnit =
+      data.modalidad === 'BENEFICIADO' && effTipoBen === 'CARNE' ? Math.max(0, data.aumentoPorPolloKg) : 0;
     const aumentoTotalKg = Number((data.aves * aumUnit).toFixed(2));
     const pesoNeto = Number((pesoNetoBase + aumentoTotalKg).toFixed(2));
     const pesoPromedio = Number((data.aves > 0 ? pesoNeto / data.aves : 0).toFixed(3));
@@ -907,6 +913,7 @@ function AppContent() {
       origenId: data.origenId,
       origenPlaca: data.origenPlaca,
       modalidad: data.modalidad,
+      ...(effTipoBen ? { tipoBeneficiado: effTipoBen } : {}),
       esAdicional: data.esAdicional,
       producto: data.producto,
       jabas: data.jabas,
@@ -927,7 +934,9 @@ function AppContent() {
     await commitOfflineSafe(setDoc(doc(db, 'pesadas', id), item));
     notify(
       data.modalidad === 'BENEFICIADO'
-        ? `Beneficiado${data.esAdicional ? ' (ADICIONAL)' : ''}: ${pesoNetoBase.toFixed(1)} + ${aumentoTotalKg.toFixed(1)} aum = ${pesoNeto.toFixed(1)} kg.`
+        ? effTipoBen === 'LIMPIO'
+          ? `Beneficiado Limpio${data.esAdicional ? ' (ADICIONAL)' : ''}: ${pesoNeto.toFixed(1)} kg neto (sin aumento).`
+          : `Beneficiado Carne${data.esAdicional ? ' (ADICIONAL)' : ''}: ${pesoNetoBase.toFixed(1)} + ${aumentoTotalKg.toFixed(1)} aum = ${pesoNeto.toFixed(1)} kg.`
         : `Pesada Vivo${data.esAdicional ? ' (ADICIONAL)' : ''}: ${pesoNeto.toFixed(1)} kg neto (Prom ${pesoPromedio.toFixed(2)} kg).`,
     );
   };
@@ -1019,6 +1028,9 @@ function AppContent() {
         clienteNombre: orig.clienteNombre,
         origenPlaca: orig.origenPlaca,
         modalidad: orig.modalidad === 'BENEFICIADO' ? 'BENEFICIADO' : 'VIVO',
+        ...(orig.modalidad === 'BENEFICIADO'
+          ? { tipoBeneficiado: orig.tipoBeneficiado === 'LIMPIO' ? 'LIMPIO' : 'CARNE' }
+          : {}),
         esAdicional: Boolean(orig.esAdicional),
         producto: orig.producto,
         jabas: orig.jabas,

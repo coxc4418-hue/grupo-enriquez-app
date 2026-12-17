@@ -8,6 +8,7 @@ import type {
   PedidoItem,
   PesadaItem,
   StockIngreso,
+  TipoBeneficiado,
 } from '../types/enriquez';
 
 export function extractHora(fechaHora?: string): string {
@@ -159,6 +160,22 @@ export function computePedidoGlobalAvance(
 
 export function modalidadOf(item: { modalidad?: ModalidadPollo }): ModalidadPollo {
   return item.modalidad === 'BENEFICIADO' ? 'BENEFICIADO' : 'VIVO';
+}
+
+export function tipoBeneficiadoOf(item: {
+  modalidad?: ModalidadPollo;
+  tipoBeneficiado?: TipoBeneficiado;
+}): TipoBeneficiado | undefined {
+  if (modalidadOf(item) !== 'BENEFICIADO') return undefined;
+  return item.tipoBeneficiado === 'LIMPIO' ? 'LIMPIO' : 'CARNE';
+}
+
+export function modalidadLabel(item: {
+  modalidad?: ModalidadPollo;
+  tipoBeneficiado?: TipoBeneficiado;
+}): string {
+  if (modalidadOf(item) !== 'BENEFICIADO') return 'VIVO';
+  return item.tipoBeneficiado === 'LIMPIO' ? 'BENEF. LIMPIO' : 'BENEF. CARNE';
 }
 
 export interface StockOrigenRow {
@@ -423,6 +440,8 @@ export interface BeneficiadoClienteRow {
   clienteNombre: string;
   jabas: number;
   pollos: number;
+  pollosCarne: number;
+  pollosLimpio: number;
   pesoBruto: number;
   tara: number;
   pesoNetoBase: number;
@@ -441,6 +460,8 @@ export function computeBeneficiadoResumen(
     clienteNombre: name,
     jabas: 0,
     pollos: 0,
+    pollosCarne: 0,
+    pollosLimpio: 0,
     pesoBruto: 0,
     tara: 0,
     pesoNetoBase: 0,
@@ -453,10 +474,13 @@ export function computeBeneficiadoResumen(
   for (const p of pesadas) {
     if (modalidadOf(p) !== 'BENEFICIADO') continue;
     const cur = map.get(p.clienteNombre) || blank(p.clienteNombre);
-    const aum = p.aumentoTotalKg ?? 0;
+    const tipoBen = tipoBeneficiadoOf(p);
+    const aum = tipoBen === 'LIMPIO' ? 0 : (p.aumentoTotalKg ?? 0);
     const base = p.pesoNetoBase ?? Math.max(0, p.pesoNeto - aum);
     cur.jabas += p.jabas;
     cur.pollos += p.aves;
+    if (tipoBen === 'LIMPIO') cur.pollosLimpio += p.aves;
+    else cur.pollosCarne += p.aves;
     cur.pesoBruto += p.pesoBruto;
     cur.tara += p.taraTotal;
     cur.pesoNetoBase += base;
@@ -478,6 +502,8 @@ export function computeBeneficiadoResumen(
       const finalKg = Math.max(0, r.pesoConAumento - r.devolucionesKg);
       total.jabas += r.jabas;
       total.pollos += r.pollos;
+      total.pollosCarne += r.pollosCarne;
+      total.pollosLimpio += r.pollosLimpio;
       total.pesoBruto += r.pesoBruto;
       total.tara += r.tara;
       total.pesoNetoBase += r.pesoNetoBase;
