@@ -1,6 +1,7 @@
 export type ProductoTipo = 'MACHO' | 'HEMBRA';
 export type ModalidadPollo = 'VIVO' | 'BENEFICIADO';
 export type TipoBeneficiado = 'CARNE' | 'LIMPIO';
+export type TipoIngresoStock = 'STOCK_DIA' | 'APERTURA';
 export type TipoPedido = 'PROGRAMADO' | 'ADICIONAL';
 export type JornadaEstado = 'A' | 'C'; // A = Abierta, C = Cerrada
 export type UserRole = 'admin' | 'pesador';
@@ -48,14 +49,35 @@ export interface OrigenCamion {
 }
 
 export interface PedidoGlobal {
-  totalJabasMacho: number; // ej. 300 jabas macho totales
-  totalJabasHembra: number; // ej. 100 jabas hembra totales
-  vivoJabasMacho: number; // ej. 100 jabas macho para despacho vivo
-  vivoJabasHembra: number; // ej. 50 jabas hembra para despacho vivo
+  totalJabasMacho: number; // ej. 300 jabas macho totales (incluye apertura + stock nuevo)
+  totalJabasHembra: number; // ej. 100 jabas hembra totales (incluye apertura + stock nuevo)
+  vivoJabasMacho: number; // ej. 100 jabas macho para despacho vivo (incluye apertura + stock nuevo)
+  vivoJabasHembra: number; // ej. 50 jabas hembra para despacho vivo (incluye apertura + stock nuevo)
   avesPorJabaMacho: number; // ej. 7 aves/jaba macho -> (300-100)*7 = 1400 und beneficiado
   avesPorJabaHembra: number; // ej. 9 aves/jaba hembra -> (100-50)*9 = 450 und beneficiado
+  // Desglose de Apertura (sobrante arrastrado del día anterior) vs Stock Nuevo del día
+  aperturaVivoMacho?: number;
+  aperturaVivoHembra?: number;
+  aperturaBenMachoJabas?: number;
+  aperturaBenHembraJabas?: number;
+  aperturaBenMachoUndExtra?: number; // unidades sueltas sobrantes de beneficiado del día anterior
+  aperturaBenHembraUndExtra?: number;
+  origenAperturaCodigo?: string;
   actualizadoEn: string;
   actualizadoPor: string;
+}
+
+export interface SobranteCierreSnapshot {
+  vivoMachoJabas: number;
+  vivoHembraJabas: number;
+  benMachoUnd: number;
+  benHembraUnd: number;
+  stockVivoMachoJabas: number;
+  stockVivoHembraJabas: number;
+  stockBenMachoJabas: number;
+  stockBenHembraJabas: number;
+  guardadoEn: string;
+  guardadoPor: string;
 }
 
 export interface Jornada {
@@ -71,6 +93,7 @@ export interface Jornada {
   estado: JornadaEstado;
   creadoMs: number;
   pedidoGlobal?: PedidoGlobal;
+  sobranteCierre?: SobranteCierreSnapshot;
 }
 
 export interface StockIngreso {
@@ -79,6 +102,7 @@ export interface StockIngreso {
   origenId: string;
   origenPlaca: string;
   modalidad?: ModalidadPollo; // default 'VIVO'
+  tipoIngreso?: TipoIngresoStock; // 'STOCK_DIA' (nuevo) | 'APERTURA' (sobrante día anterior)
   producto: ProductoTipo;
   avesPorJaba: number;
   jabas: number;
@@ -180,17 +204,22 @@ export interface EliminacionAuditItem {
   eliminadoMs: number;
 }
 
+export type JabaMovimientoTipo = 'ENTREGADA' | 'DEVUELTA' | 'AJUSTE_INICIAL';
+
 export interface JabaMovimiento {
   id: string;
-  jornadaId: string;
+  jornadaId: string; // 'CONTINUO' cuando se registra fuera de una jornada abierta
+  fechaDia?: string; // YYYY-MM-DD (hora Perú) para kardex continuo diario
   clienteId: string;
   clienteNombre: string;
-  tipo: 'ENTREGADA' | 'DEVUELTA';
-  cantidad: number;
+  tipo: JabaMovimientoTipo;
+  cantidad: number; // positivo en ENTREGADA/DEVUELTA; puede ser positivo o negativo en AJUSTE_INICIAL
   observacion?: string;
   pesadorNombre: string;
   fechaHora: string;
   creadoMs: number;
+  editadoPor?: string;
+  editadoEn?: string;
 }
 
 export const MOTIVOS_DEVOLUCION_VIVO = [

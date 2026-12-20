@@ -48,6 +48,7 @@ import {
   type DevolucionItem,
   type EliminacionAuditItem,
   type JabaMovimiento,
+  type JabaMovimientoTipo,
   type Jornada,
   type ModalidadPollo,
   type OrigenCamion,
@@ -55,12 +56,19 @@ import {
   type PesadaItem,
   type ProductoTipo,
   type Sede,
+  type SobranteCierreSnapshot,
   type StockIngreso,
   type TipoBeneficiado,
+  type TipoIngresoStock,
   type TipoPedido,
   type UserAccount,
   type UserRole,
 } from './types/enriquez';
+import {
+  computeJornadaSobrante,
+  todayPeruIso,
+  type JornadaSobranteResumen,
+} from './utils/calculations';
 import { downloadEnriquezExcel, exportAndSendExcelByEmail } from './utils/excelExport';
 import { LoginScreen } from './components/LoginScreen';
 import { JornadaResumenView } from './components/JornadaResumenView';
@@ -527,6 +535,19 @@ function AppContent() {
     [allJabasMovs, activeJornada],
   );
 
+  // Detectar automáticamente el sobrante de la jornada anterior (para cargar como Apertura hoy)
+  const prevJornadaSobrante = useMemo<JornadaSobranteResumen | null>(() => {
+    const refJornada = jornadas.find((j) => j.estado === 'A') || activeJornada;
+    const candidates = jornadas.filter((j) => !refJornada || j.id !== refJornada.id);
+    for (const prev of candidates) {
+      const pStocks = allStocks.filter((s) => s.jornadaId === prev.id);
+      const pPesadas = allPesadas.filter((p) => p.jornadaId === prev.id);
+      const res = computeJornadaSobrante(prev, pStocks, pPesadas, config);
+      if (res.hasAnySobrante) return res;
+    }
+    return null;
+  }, [jornadas, activeJornada, allStocks, allPesadas, config]);
+
   if (!authReady || (fbUser && !account)) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-[#090d16] text-slate-200">
@@ -660,13 +681,31 @@ function AppContent() {
 
   const handleCloseJornada = async (jornada: Jornada) => {
     const p = nowPeruParts();
+    const jStocks = allStocks.filter((s) => s.jornadaId === jornada.id);
+    const jPesadas = allPesadas.filter((w) => w.jornadaId === jornada.id);
+    const sob = computeJornadaSobrante(jornada, jStocks, jPesadas, config);
+    const sobranteCierre: SobranteCierreSnapshot = {
+      vivoMachoJabas: sob.vivoMachoJabas,
+      vivoHembraJabas: sob.vivoHembraJabas,
+      benMachoUnd: sob.benMachoUnd,
+      benHembraUnd: sob.benHembraUnd,
+      stockVivoMachoJabas: sob.stockVivoMachoJabas,
+      stockVivoHembraJabas: sob.stockVivoHembraJabas,
+      stockBenMachoJabas: sob.stockBenMachoJabas,
+      stockBenHembraJabas: sob.stockBenHembraJabas,
+      guardadoEn: p.fechaHoraLarga,
+      guardadoPor: account.nombre,
+    };
     await commitOfflineSafe(
       updateDoc(doc(db, 'jornadas', jornada.id), {
         estado: 'C',
         fechaFin: p.fechaHoraLarga,
+        sobranteCierre,
       }),
     );
-    notify(`Jornada ${jornada.codigo} cerrada correctamente.`);
+    notify(
+      `Jornada ${jornada.codigo} cerrada · Sobrante guardado para Apertura (Vivo ${sob.vivoMachoJabas}M/${sob.vivoHembraJabas}H j · Benef ${sob.benMachoUnd}M/${sob.benHembraUnd}H u).`,
+    );
   };
 
   const handleReactivateJornada = async (jornada: Jornada) => {
@@ -757,6 +796,13 @@ function AppContent() {
       vivoJabasHembra: number;
       avesPorJabaMacho: number;
       avesPorJabaHembra: number;
+      aperturaVivoMacho?: number;
+      aperturaVivoHembra?: number;
+      aperturaBenMachoJabas?: number;
+      aperturaBenHembraJabas?: number;
+      aperturaBenMachoUndExtra?: number;
+      aperturaBenHembraUndExtra?: number;
+      origenAperturaCodigo?: string;
     },
   ) => {
     if (!isAdmin) {
@@ -765,15 +811,31 @@ function AppContent() {
     }
     const p = nowPeruParts();
     const pedidoGlobal = {
-      ...data,
+      totalJabasMacho: data.totalJabasMacho,
+      totalJabasHembra: data.totalJabasHembra,
+      vivoJabasMacho: data.vivoJabasMacho,
+      vivoJabasHembra: data.vivoJabasHembra,
+      avesPorJabaMacho: data.avesPorJabaMacho,
+      avesPorJabaHembra: data.avesPorJabaHembra,
+      aperturaVivoMacho: data.aperturaVivoMacho ?? 0,
+      aperturaVivoHembra: data.aperturaVivoHembra ?? 0,
+      aperturaBenMachoJabas: data.aperturaBenMachoJabas ?? 0,
+      aperturaBenHembraJabas: data.aperturaBenHembraJabas ?? 0,
+      aperturaBenMachoUndExtra: data.aperturaBenMachoUndExtra ?? 0,
+      aperturaBenHembraUndExtra: data.aperturaBenHembraUndExtra ?? 0,
+      ...(data.origenAperturaCodigo ? { origenAperturaCodigo: data.origenAperturaCodigo } : {}),
       actualizadoEn: p.fechaHoraLarga,
       actualizadoPor: account.nombre,
     };
     await commitOfflineSafe(updateDoc(doc(db, 'jornadas', jornadaId), { pedidoGlobal }));
-    const benM = Math.max(0, data.totalJabasMacho - data.vivoJabasMacho) * data.avesPorJabaMacho;
-    const benH = Math.max(0, data.totalJabasHembra - data.vivoJabasHembra) * data.avesPorJabaHembra;
+    const benM =
+      Math.max(0, data.totalJabasMacho - data.vivoJabasMacho) * data.avesPorJabaMacho +
+      (data.aperturaBenMachoUndExtra ?? 0);
+    const benH =
+      Math.max(0, data.totalJabasHembra - data.vivoJabasHembra) * data.avesPorJabaHembra +
+      (data.aperturaBenHembraUndExtra ?? 0);
     notify(
-      `Pedido Global guardado: Vivo ${data.vivoJabasMacho}M/${data.vivoJabasHembra}H jabas · Beneficiado ${benM}M/${benH}H und.`,
+      `Apertura + Stock Global guardado: Vivo ${data.vivoJabasMacho}M/${data.vivoJabasHembra}H jabas · Beneficiado ${benM}M/${benH}H und.`,
     );
   };
 
@@ -818,6 +880,7 @@ function AppContent() {
     origenId: string;
     origenPlaca: string;
     modalidad: ModalidadPollo;
+    tipoIngreso: TipoIngresoStock;
     producto: ProductoTipo;
     avesPorJaba: number;
     jabas: number;
@@ -832,6 +895,7 @@ function AppContent() {
       origenId: data.origenId,
       origenPlaca: data.origenPlaca,
       modalidad: data.modalidad,
+      tipoIngreso: data.tipoIngreso,
       producto: data.producto,
       avesPorJaba: data.avesPorJaba,
       jabas: data.jabas,
@@ -843,8 +907,50 @@ function AppContent() {
     };
     await commitOfflineSafe(setDoc(doc(db, 'stocks', id), item));
     notify(
-      `Stock ${data.modalidad} ingresado: ${item.jabas} jabas / ${item.aves} aves (${item.origenPlaca}).`,
+      `${data.tipoIngreso === 'APERTURA' ? 'Apertura (Sobrante Ant.)' : 'Stock del Día'} ${data.modalidad}: ${item.jabas} jabas / ${item.aves} aves (${item.origenPlaca}).`,
     );
+  };
+
+  const handleImportAperturaSobrante = async (sob: JornadaSobranteResumen) => {
+    if (!isAdmin || !activeJornada) return;
+    const p = nowPeruParts();
+    const baseMs = Date.now();
+    const toCreate: { modalidad: ModalidadPollo; producto: ProductoTipo; jabas: number; avesPorJaba: number }[] = [];
+    const vm = sob.stockVivoMachoJabas || sob.vivoMachoJabas;
+    const vh = sob.stockVivoHembraJabas || sob.vivoHembraJabas;
+    const bm = sob.stockBenMachoJabas || sob.benMachoJabasEq;
+    const bh = sob.stockBenHembraJabas || sob.benHembraJabasEq;
+    if (vm > 0) toCreate.push({ modalidad: 'VIVO', producto: 'MACHO', jabas: vm, avesPorJaba: sob.avesPorJabaMacho });
+    if (vh > 0) toCreate.push({ modalidad: 'VIVO', producto: 'HEMBRA', jabas: vh, avesPorJaba: sob.avesPorJabaHembra });
+    if (bm > 0) toCreate.push({ modalidad: 'BENEFICIADO', producto: 'MACHO', jabas: bm, avesPorJaba: sob.avesPorJabaMacho });
+    if (bh > 0) toCreate.push({ modalidad: 'BENEFICIADO', producto: 'HEMBRA', jabas: bh, avesPorJaba: sob.avesPorJabaHembra });
+    if (toCreate.length === 0) {
+      notify('No hay jabas sobrantes en la jornada anterior para importar.');
+      return;
+    }
+    const ops = toCreate.map((entry, idx) => {
+      const id = `stk-ap-${baseMs}-${idx}`;
+      const item: StockIngreso = {
+        id,
+        jornadaId: activeJornada.id,
+        origenId: 'ori-apertura',
+        origenPlaca: 'APERTURA',
+        modalidad: entry.modalidad,
+        tipoIngreso: 'APERTURA',
+        producto: entry.producto,
+        avesPorJaba: entry.avesPorJaba,
+        jabas: entry.jabas,
+        aves: entry.jabas * entry.avesPorJaba,
+        pesoBruto: 0,
+        pesadorNombre: `${account.nombre} (Apertura ${sob.fechaRegistro})`,
+        creadoEn: p.fechaCortaHora,
+        creadoMs: baseMs + idx,
+      };
+      return setDoc(doc(db, 'stocks', id), item);
+    });
+    await commitOfflineSafe(Promise.all(ops));
+    const totalJ = toCreate.reduce((a, b) => a + b.jabas, 0);
+    notify(`Apertura cargada desde jornada ${sob.fechaRegistro}: ${totalJ} jabas listas para vender hoy.`);
   };
 
   const handleAddPedido = async (data: {
@@ -990,16 +1096,21 @@ function AppContent() {
   const handleAddJabaMov = async (data: {
     clienteId: string;
     clienteNombre: string;
-    tipo: 'ENTREGADA' | 'DEVUELTA';
+    tipo: JabaMovimientoTipo;
     cantidad: number;
     observacion: string;
+    fechaDia: string;
   }) => {
-    if (!activeJornada) return;
+    if (!isAdmin) {
+      notify('Solo el Administrador puede registrar o editar movimientos de jabas.');
+      return;
+    }
     const p = nowPeruParts();
     const id = `jab-${Date.now()}`;
     const item: JabaMovimiento = {
       id,
-      jornadaId: activeJornada.id,
+      jornadaId: activeJornada?.id || 'CONTINUO',
+      fechaDia: data.fechaDia || todayPeruIso(),
       clienteId: data.clienteId,
       clienteNombre: data.clienteNombre,
       tipo: data.tipo,
@@ -1010,7 +1121,43 @@ function AppContent() {
       creadoMs: Date.now(),
     };
     await commitOfflineSafe(setDoc(doc(db, 'jabas_movimientos', id), item));
-    notify(`Movimiento de jabas registrado (${data.tipo}: ${data.cantidad}).`);
+    const lbl =
+      data.tipo === 'DEVUELTA'
+        ? `Recojo −${data.cantidad}`
+        : data.tipo === 'ENTREGADA'
+          ? `Venta Extra +${data.cantidad}`
+          : `Ajuste Inicial ${data.cantidad >= 0 ? `+${data.cantidad}` : data.cantidad}`;
+    notify(`Jabas actualizado (${data.clienteNombre} · ${lbl} · ${item.fechaDia}).`);
+  };
+
+  const handleUpdateJabaMov = async (
+    id: string,
+    patch: { tipo: JabaMovimientoTipo; cantidad: number; observacion: string },
+  ) => {
+    if (!isAdmin) {
+      notify('Solo el Administrador puede editar movimientos de jabas.');
+      return;
+    }
+    const p = nowPeruParts();
+    await commitOfflineSafe(
+      updateDoc(doc(db, 'jabas_movimientos', id), {
+        tipo: patch.tipo,
+        cantidad: patch.cantidad,
+        observacion: patch.observacion,
+        editadoPor: account.nombre,
+        editadoEn: p.fechaCortaHora,
+      }),
+    );
+    notify('Movimiento de jabas actualizado.');
+  };
+
+  const handleDeleteJabaMov = async (id: string) => {
+    if (!isAdmin) {
+      notify('Solo el Administrador puede eliminar movimientos de jabas.');
+      return;
+    }
+    await commitOfflineSafe(deleteDoc(doc(db, 'jabas_movimientos', id)));
+    notify('Movimiento de jabas eliminado.');
   };
 
   const handleDeletePesadaWithBackup = async (id: string) => {
@@ -1099,6 +1246,10 @@ function AppContent() {
       pesadas: allPesadas.filter((x) => x.jornadaId === jornada.id),
       devoluciones: allDevoluciones.filter((x) => x.jornadaId === jornada.id),
       jabasMovs: allJabasMovs.filter((x) => x.jornadaId === jornada.id),
+      allJornadas: jornadas,
+      allPesadas,
+      allJabasMovs,
+      clientes,
       auditoriaEliminaciones: isAdmin
         ? allAuditoria.filter((x) => x.jornadaId === jornada.id)
         : undefined,
@@ -1179,10 +1330,11 @@ function AppContent() {
         { id: 'pesada', label: 'Pesada', short: 'Pesar', icon: Scale },
         { id: 'devolucion', label: 'Devolución', short: 'Devol.', icon: AlertTriangle },
         { id: 'resumen', label: 'Resumen', short: 'Resumen', icon: LayoutDashboard },
+        { id: 'jabas', label: 'Jabas (3d)', short: 'Jabas', icon: Boxes },
       ];
 
   const effectiveTab: AppTab =
-    !isAdmin && !['pesada', 'devolucion', 'resumen'].includes(activeTab) ? 'pesada' : activeTab;
+    !isAdmin && !['pesada', 'devolucion', 'resumen', 'jabas'].includes(activeTab) ? 'pesada' : activeTab;
 
   const mobileBottomTabs = isAdmin
     ? navItems.filter((n) => ['admin', 'resumen', 'pesada', 'stock'].includes(n.id))
@@ -1412,6 +1564,7 @@ function AppContent() {
             allPesadas={allPesadas}
             allDevoluciones={allDevoluciones}
             auditoriaEliminaciones={allAuditoria}
+            prevJornadaSobrante={prevJornadaSobrante}
             onSelectJornadaAndView={(jid) => {
               setSelectedJornadaId(jid);
               setActiveTab('resumen');
@@ -1479,11 +1632,13 @@ function AppContent() {
             pedidos={curPedidos}
             pesadas={curPesadas}
             devoluciones={curDevs}
+            prevJornadaSobrante={prevJornadaSobrante}
             onGoCatalogos={() => setActiveTab(isAdmin ? 'catalogos' : 'pesada')}
             onGoJornadas={() => setActiveTab(isAdmin ? 'jornada' : 'pesada')}
             onGoAdminProgramacion={() => setActiveTab('admin')}
             onRefreshJornada={handleRefreshJornada}
             onAddStock={handleAddStock}
+            onImportAperturaSobrante={handleImportAperturaSobrante}
             onDeleteStock={async (id) => {
               if (!isAdmin) return;
               await commitOfflineSafe(deleteDoc(doc(db, 'stocks', id)));
@@ -1503,15 +1658,17 @@ function AppContent() {
           />
         )}
 
-        {(effectiveTab === 'jabas' || effectiveTab === 'catalogos') && isAdmin && (
+        {(effectiveTab === 'jabas' || (effectiveTab === 'catalogos' && isAdmin)) && (
           <JabasCatalogosView
             mode={effectiveTab}
+            isAdmin={isAdmin}
             jornada={activeJornada}
+            allJornadas={jornadas}
             sedes={sedes}
             clientes={clientes}
             origenes={origenes}
-            pesadas={curPesadas}
-            jabasMovs={curJabas}
+            allPesadas={allPesadas}
+            allJabasMovs={allJabasMovs}
             onAddSede={handleAddSede}
             onDeleteSede={handleDeleteSede}
             onAddCliente={handleAddCliente}
@@ -1519,6 +1676,8 @@ function AppContent() {
             onAddOrigen={handleAddOrigen}
             onDeleteOrigen={handleDeleteOrigen}
             onAddJabaMov={handleAddJabaMov}
+            onUpdateJabaMov={handleUpdateJabaMov}
+            onDeleteJabaMov={handleDeleteJabaMov}
           />
         )}
           </div>
@@ -1527,7 +1686,7 @@ function AppContent() {
 
       {/* Mobile Native Bottom Tab Bar (< md) */}
       <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-800 bg-[#0d1526]/95 backdrop-blur-xl md:hidden">
-        <div className={`grid ${isAdmin ? 'grid-cols-5' : 'grid-cols-3'} px-1 pb-[env(safe-area-inset-bottom)]`}>
+        <div className={`grid ${isAdmin ? 'grid-cols-5' : 'grid-cols-4'} px-1 pb-[env(safe-area-inset-bottom)]`}>
           {mobileBottomTabs.map((item) => {
             const Icon = item.icon;
             const active = effectiveTab === item.id && !mobileMenuOpen;

@@ -503,8 +503,30 @@ export function JornadaResumenView({
                   </tr>
                 ))
               )}
+              {stockSum.apertura.totalJabas > 0 && (
+                <>
+                  <tr className="bg-violet-500/10 font-bold text-violet-200">
+                    <td className="px-4 py-2">Subtotal Apertura (Sobrante Ant.)</td>
+                    <td className="px-3 py-2 text-right">{fmtInt(stockSum.apertura.machoJabas)}</td>
+                    <td className="px-3 py-2 text-right">{fmtInt(stockSum.apertura.machoAves)}</td>
+                    <td className="px-3 py-2 text-right">{fmtInt(stockSum.apertura.hembraJabas)}</td>
+                    <td className="px-3 py-2 text-right">{fmtInt(stockSum.apertura.hembraAves)}</td>
+                    <td className="px-3 py-2 text-right">{fmtInt(stockSum.apertura.totalJabas)}</td>
+                    <td className="px-4 py-2 text-right">{fmtInt(stockSum.apertura.totalAves)}</td>
+                  </tr>
+                  <tr className="bg-sky-500/5 font-semibold text-sky-300">
+                    <td className="px-4 py-2">Subtotal Stock del Día</td>
+                    <td className="px-3 py-2 text-right">{fmtInt(stockSum.stockDia.machoJabas)}</td>
+                    <td className="px-3 py-2 text-right">{fmtInt(stockSum.stockDia.machoAves)}</td>
+                    <td className="px-3 py-2 text-right">{fmtInt(stockSum.stockDia.hembraJabas)}</td>
+                    <td className="px-3 py-2 text-right">{fmtInt(stockSum.stockDia.hembraAves)}</td>
+                    <td className="px-3 py-2 text-right">{fmtInt(stockSum.stockDia.totalJabas)}</td>
+                    <td className="px-4 py-2 text-right">{fmtInt(stockSum.stockDia.totalAves)}</td>
+                  </tr>
+                </>
+              )}
               <tr className="bg-sky-500/10 font-bold text-sky-200">
-                <td className="px-4 py-2.5">Total Ingreso</td>
+                <td className="px-4 py-2.5">Total Disponible (Apertura + Stock Día)</td>
                 <td className="px-3 py-2.5 text-right">{fmtInt(stockSum.ingreso.machoJabas)}</td>
                 <td className="px-3 py-2.5 text-right">{fmtInt(stockSum.ingreso.machoAves)}</td>
                 <td className="px-3 py-2.5 text-right">{fmtInt(stockSum.ingreso.hembraJabas)}</td>

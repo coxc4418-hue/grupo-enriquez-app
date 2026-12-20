@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import type {
   AppConfig,
+  Cliente,
   DevolucionItem,
   EliminacionAuditItem,
   JabaMovimiento,
@@ -12,7 +13,7 @@ import type {
 import {
   computeBeneficiadoResumen,
   computeDevolucionesResumen,
-  computeJabasSaldo,
+  computeJabasContinuoPorDia,
   computePedidoGlobalAvance,
   computePedidosResumen,
   computePesadasPorCamion,
@@ -23,7 +24,10 @@ import {
   extractHora,
   modalidadLabel,
   modalidadOf,
+  normalizeDateIso,
   tipoBeneficiadoOf,
+  tipoIngresoStockOf,
+  todayPeruIso,
 } from './calculations';
 
 export interface ExportBundleInput {
@@ -34,6 +38,10 @@ export interface ExportBundleInput {
   pesadas: PesadaItem[];
   devoluciones: DevolucionItem[];
   jabasMovs: JabaMovimiento[];
+  allJornadas?: Jornada[];
+  allPesadas?: PesadaItem[];
+  allJabasMovs?: JabaMovimiento[];
+  clientes?: Cliente[];
   auditoriaEliminaciones?: EliminacionAuditItem[];
 }
 
@@ -42,7 +50,20 @@ export function buildEnriquezWorkbook(input: ExportBundleInput): {
   fileName: string;
   summaryText: string;
 } {
-  const { jornada, config, stocks, pedidos, pesadas, devoluciones, jabasMovs, auditoriaEliminaciones } = input;
+  const {
+    jornada,
+    config,
+    stocks,
+    pedidos,
+    pesadas,
+    devoluciones,
+    jabasMovs,
+    allJornadas,
+    allPesadas,
+    allJabasMovs,
+    clientes,
+    auditoriaEliminaciones,
+  } = input;
   const wb = XLSX.utils.book_new();
 
   const stockSum = computeStockSummary(stocks, pesadas);
@@ -53,7 +74,14 @@ export function buildEnriquezWorkbook(input: ExportBundleInput): {
   const pesCam = computePesadasPorCamion(pesadas, devoluciones);
   const devSum = computeDevolucionesResumen(devoluciones);
   const benSum = computeBeneficiadoResumen(pesadas, devoluciones);
-  const jabasSaldo = computeJabasSaldo(pesadas, jabasMovs);
+  const targetJabasIso = normalizeDateIso(jornada.fechaRegistro) || todayPeruIso();
+  const jabasKardex = computeJabasContinuoPorDia(
+    targetJabasIso,
+    allPesadas || pesadas,
+    allJabasMovs || jabasMovs,
+    allJornadas || [jornada],
+    clientes,
+  );
 
   const pedidoGlobalRows: (string | number)[][] = pedGlobal.configured
     ? [
@@ -306,12 +334,13 @@ export function buildEnriquezWorkbook(input: ExportBundleInput): {
   ];
   XLSX.utils.book_append_sheet(wb, wsPesadas, 'Detalle_Pesadas');
 
-  // SHEET 4: STOCK INGRESOS
+  // SHEET 4: STOCK INGRESOS (APERTURA VS STOCK DEL DÍA + SOBRANTE)
   const wsStock = XLSX.utils.aoa_to_sheet([
-    ['Fecha', 'Hora', 'Modalidad', 'Camión/Origen', 'Producto', 'Aves/Jaba', 'Jabas', 'Aves', 'Peso Bruto (kg)', 'Pesador'],
+    ['Fecha', 'Hora', 'Tipo', 'Modalidad', 'Camión/Origen', 'Producto', 'Aves/Jaba', 'Jabas', 'Aves', 'Peso Bruto (kg)', 'Pesador'],
     ...stocks.map((s) => [
       extractFecha(s.creadoEn),
       extractHora(s.creadoEn),
+      tipoIngresoStockOf(s) === 'APERTURA' ? 'APERTURA (SOBRANTE ANT.)' : 'STOCK DEL DÍA',
       modalidadOf(s),
       s.origenPlaca,
       s.producto === 'MACHO' ? 'POLLO MACHO' : 'POLLO HEMBRA',
@@ -321,6 +350,13 @@ export function buildEnriquezWorkbook(input: ExportBundleInput): {
       Number((s.pesoBruto || 0).toFixed(2)),
       s.pesadorNombre,
     ]),
+    [],
+    ['RESUMEN STOCK DEL DÍA', '', '', '', '', 'Macho Jabas', 'Hembra Jabas', 'Total Jabas', 'Total Aves'],
+    ['Apertura (Sobrante Ant.)', '', '', '', '', stockSum.apertura.machoJabas, stockSum.apertura.hembraJabas, stockSum.apertura.totalJabas, stockSum.apertura.totalAves],
+    ['Stock Nuevo del Día', '', '', '', '', stockSum.stockDia.machoJabas, stockSum.stockDia.hembraJabas, stockSum.stockDia.totalJabas, stockSum.stockDia.totalAves],
+    ['Total Disponible', '', '', '', '', stockSum.ingreso.machoJabas, stockSum.ingreso.hembraJabas, stockSum.ingreso.totalJabas, stockSum.ingreso.totalAves],
+    ['Total Despachado', '', '', '', '', stockSum.despacho.machoJabas, stockSum.despacho.hembraJabas, stockSum.despacho.totalJabas, stockSum.despacho.totalAves],
+    ['SOBRANTE DEL DÍA', '', '', '', '', stockSum.sobrante.machoJabas, stockSum.sobrante.hembraJabas, stockSum.sobrante.totalJabas, stockSum.sobrante.totalAves],
   ]);
   XLSX.utils.book_append_sheet(wb, wsStock, 'Stock_Ingresos');
 
@@ -363,17 +399,28 @@ export function buildEnriquezWorkbook(input: ExportBundleInput): {
   ]);
   XLSX.utils.book_append_sheet(wb, wsDev, 'Devoluciones');
 
-  // SHEET 7: CONTROL DE JABAS
+  // SHEET 7: CONTROL CONTINUO DE JABAS (STOCK INICIAL - VENTA - VENTA EXTRA - RECOJO - STOCK FINAL)
   const wsJabas = XLSX.utils.aoa_to_sheet([
-    ['Cliente', 'Entregadas en Despacho', 'Entregadas Extra', 'Devueltas', 'Saldo Pendiente'],
-    ...jabasSaldo.map((j) => [
+    [`CONTROL CONTINUO DE JABAS · FECHA ${jabasKardex.fechaDia}`],
+    ['Cliente', 'Stock Inicial', 'Venta', 'Venta Extra', 'Recojo', 'Stock Final'],
+    ...jabasKardex.rows.map((j) => [
       j.clienteNombre,
-      j.entregadasDespacho,
-      j.entregadasManual,
-      j.devueltas,
-      j.saldo,
+      j.stockInicial,
+      j.venta,
+      j.ventaExtra,
+      j.recojo,
+      j.stockFinal,
     ]),
+    [
+      'TOTALES',
+      jabasKardex.totals.stockInicial,
+      jabasKardex.totals.venta,
+      jabasKardex.totals.ventaExtra,
+      jabasKardex.totals.recojo,
+      jabasKardex.totals.stockFinal,
+    ],
   ]);
+  wsJabas['!cols'] = [{ wch: 26 }, { wch: 14 }, { wch: 12 }, { wch: 14 }, { wch: 12 }, { wch: 14 }];
   XLSX.utils.book_append_sheet(wb, wsJabas, 'Control_Jabas');
 
   // SHEET 8 (SOLO ADMIN cuando existan registros eliminados): AUDITORÍA SILENCIOSA

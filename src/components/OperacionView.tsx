@@ -29,10 +29,12 @@ import {
   type ProductoTipo,
   type StockIngreso,
   type TipoBeneficiado,
+  type TipoIngresoStock,
   type TipoPedido,
 } from '../types/enriquez';
 import {
   computeClienteAvance,
+  computeStockSummary,
   extractFecha,
   extractHora,
   fmtInt,
@@ -40,6 +42,8 @@ import {
   modalidadLabel,
   modalidadOf,
   tipoBeneficiadoOf,
+  tipoIngresoStockOf,
+  type JornadaSobranteResumen,
 } from '../utils/calculations';
 import { PedidoGlobalBoard } from './PedidoGlobalBoard';
 import { TactileNumpad } from './TactileNumpad';
@@ -57,6 +61,7 @@ interface OperacionViewProps {
   pedidos: PedidoItem[];
   pesadas: PesadaItem[];
   devoluciones: DevolucionItem[];
+  prevJornadaSobrante?: JornadaSobranteResumen | null;
   onGoCatalogos: () => void;
   onGoJornadas: () => void;
   onGoAdminProgramacion?: () => void;
@@ -65,11 +70,13 @@ interface OperacionViewProps {
     origenId: string;
     origenPlaca: string;
     modalidad: ModalidadPollo;
+    tipoIngreso: TipoIngresoStock;
     producto: ProductoTipo;
     avesPorJaba: number;
     jabas: number;
     pesoBruto: number;
   }) => Promise<void>;
+  onImportAperturaSobrante?: (sobrante: JornadaSobranteResumen) => Promise<void>;
   onDeleteStock: (id: string) => Promise<void>;
   onAddPedido: (data: {
     clienteId: string;
@@ -126,10 +133,12 @@ export function OperacionView(props: OperacionViewProps) {
     pedidos,
     pesadas,
     devoluciones,
+    prevJornadaSobrante,
     onGoCatalogos,
     onGoJornadas,
     onGoAdminProgramacion,
     onRefreshJornada,
+    onImportAperturaSobrante,
     onNotify,
   } = props;
 
@@ -146,6 +155,8 @@ export function OperacionView(props: OperacionViewProps) {
 
   const [modalidad, setModalidad] = useState<ModalidadPollo>('BENEFICIADO');
   const [tipoBeneficiado, setTipoBeneficiado] = useState<TipoBeneficiado>('CARNE');
+  const [tipoIngresoStock, setTipoIngresoStock] = useState<TipoIngresoStock>('STOCK_DIA');
+  const [importingApertura, setImportingApertura] = useState(false);
   const [tipoPedido, setTipoPedido] = useState<TipoPedido>('ADICIONAL');
   const [esAdicional, setEsAdicional] = useState(false);
   const [producto, setProducto] = useState<ProductoTipo>('MACHO');
@@ -326,7 +337,11 @@ export function OperacionView(props: OperacionViewProps) {
     setBusy(true);
     try {
       if (mode === 'stock') {
-        if (!selectedOrigen) {
+        const isAp = tipoIngresoStock === 'APERTURA';
+        const effOrigen = isAp
+          ? { id: 'ori-apertura', placa: 'APERTURA' }
+          : selectedOrigen;
+        if (!effOrigen) {
           onNotify('Primero registra un Camión/Origen en Catálogos.');
           return;
         }
@@ -335,9 +350,10 @@ export function OperacionView(props: OperacionViewProps) {
           return;
         }
         await props.onAddStock({
-          origenId: selectedOrigen.id,
-          origenPlaca: selectedOrigen.placa,
+          origenId: effOrigen.id,
+          origenPlaca: effOrigen.placa,
           modalidad,
+          tipoIngreso: tipoIngresoStock,
           producto,
           avesPorJaba: avesJabaNum,
           jabas: jabasNum,
@@ -447,7 +463,15 @@ export function OperacionView(props: OperacionViewProps) {
   };
 
   const needsClientes = mode !== 'stock';
-  const needsOrigenes = isAdmin ? mode !== 'pedidos' : false;
+  const needsOrigenes = isAdmin ? mode !== 'pedidos' && !(mode === 'stock' && tipoIngresoStock === 'APERTURA') : false;
+  const stockSummaryLive = useMemo(
+    () =>
+      computeStockSummary(
+        stocks.filter((s) => modalidadOf(s) === modalidad),
+        pesadas.filter((p) => modalidadOf(p) === modalidad),
+      ),
+    [stocks, pesadas, modalidad],
+  );
 
   return (
     <section className="space-y-4">
@@ -531,6 +555,89 @@ export function OperacionView(props: OperacionViewProps) {
           isAdmin={isAdmin}
           onConfigureClick={onGoAdminProgramacion}
         />
+      )}
+
+      {/* Panel de Apertura (Sobrante del Día Anterior) + Sobrante Actual en vivo (Solo modo Stock) */}
+      {mode === 'stock' && (
+        <div className="space-y-3">
+          {prevJornadaSobrante && prevJornadaSobrante.hasAnySobrante && !isClosed && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-violet-400/40 bg-violet-500/10 p-3.5 text-xs">
+              <div className="space-y-0.5">
+                <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-violet-300">
+                  Sobrante detectado de jornada anterior ({prevJornadaSobrante.fechaRegistro} · {prevJornadaSobrante.jornadaCodigo})
+                </p>
+                <p className="font-mono text-xs font-bold text-white">
+                  VIVO: {fmtInt(prevJornadaSobrante.stockVivoMachoJabas || prevJornadaSobrante.vivoMachoJabas)} JM ·{' '}
+                  {fmtInt(prevJornadaSobrante.stockVivoHembraJabas || prevJornadaSobrante.vivoHembraJabas)} JH
+                  {' · '}
+                  BENEF.: {fmtInt(prevJornadaSobrante.stockBenMachoJabas || prevJornadaSobrante.benMachoJabasEq)} JM ·{' '}
+                  {fmtInt(prevJornadaSobrante.stockBenHembraJabas || prevJornadaSobrante.benHembraJabasEq)} JH
+                </p>
+              </div>
+              {onImportAperturaSobrante && (
+                <button
+                  type="button"
+                  disabled={importingApertura}
+                  onClick={async () => {
+                    setImportingApertura(true);
+                    try {
+                      await onImportAperturaSobrante(prevJornadaSobrante);
+                    } finally {
+                      setImportingApertura(false);
+                    }
+                  }}
+                  className="rounded-xl bg-gradient-to-r from-violet-500 to-amber-400 px-3.5 py-2 text-xs font-extrabold text-slate-950 shadow hover:brightness-110 disabled:opacity-50"
+                >
+                  {importingApertura ? 'Cargando...' : 'Cargar Sobrante como Apertura'}
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Balance en Vivo del Día: Apertura + Stock Día - Despacho = Sobrante del Día */}
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <div className="rounded-xl border border-violet-500/30 bg-violet-500/10 p-3">
+              <p className="font-mono text-[10px] font-bold uppercase text-violet-300">Apertura ({modalidad})</p>
+              <p className="mt-0.5 font-mono text-lg font-extrabold text-white">
+                {fmtInt(stockSummaryLive.apertura.totalJabas)} <span className="text-[11px] font-normal text-slate-400">j.</span>
+              </p>
+              <p className="font-mono text-[10px] text-violet-200">
+                {fmtInt(stockSummaryLive.apertura.machoJabas)}M · {fmtInt(stockSummaryLive.apertura.hembraJabas)}H
+              </p>
+            </div>
+            <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3">
+              <p className="font-mono text-[10px] font-bold uppercase text-sky-300">Stock del Día</p>
+              <p className="mt-0.5 font-mono text-lg font-extrabold text-white">
+                {fmtInt(stockSummaryLive.stockDia.totalJabas)} <span className="text-[11px] font-normal text-slate-400">j.</span>
+              </p>
+              <p className="font-mono text-[10px] text-sky-200">
+                {fmtInt(stockSummaryLive.stockDia.machoJabas)}M · {fmtInt(stockSummaryLive.stockDia.hembraJabas)}H
+              </p>
+            </div>
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3">
+              <p className="font-mono text-[10px] font-bold uppercase text-emerald-300">Despachado Hoy</p>
+              <p className="mt-0.5 font-mono text-lg font-extrabold text-white">
+                {fmtInt(stockSummaryLive.despacho.totalJabas)} <span className="text-[11px] font-normal text-slate-400">j.</span>
+              </p>
+              <p className="font-mono text-[10px] text-emerald-200">
+                {fmtInt(stockSummaryLive.despacho.machoJabas)}M · {fmtInt(stockSummaryLive.despacho.hembraJabas)}H
+              </p>
+            </div>
+            <div className="rounded-xl border border-amber-400/45 bg-amber-500/15 p-3">
+              <p className="font-mono text-[10px] font-bold uppercase text-amber-300">Sobrante del Día</p>
+              <p
+                className={`mt-0.5 font-mono text-lg font-extrabold ${
+                  stockSummaryLive.sobrante.totalJabas < 0 ? 'text-rose-400' : 'text-amber-300'
+                }`}
+              >
+                {fmtInt(stockSummaryLive.sobrante.totalJabas)} <span className="text-[11px] font-normal text-amber-200/80">j.</span>
+              </p>
+              <p className="font-mono text-[10px] text-amber-200">
+                {fmtInt(stockSummaryLive.sobrante.machoJabas)}M · {fmtInt(stockSummaryLive.sobrante.hembraJabas)}H (pasa a apertura)
+              </p>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Missing catalogs warning */}
@@ -634,6 +741,34 @@ export function OperacionView(props: OperacionViewProps) {
                 </div>
               )}
             </div>
+
+            {/* Selector Stock del Día vs Apertura (Sobrante Anterior) */}
+            {mode === 'stock' && (
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTipoIngresoStock('STOCK_DIA')}
+                  className={`rounded-xl border px-3 py-2.5 text-xs font-extrabold tracking-wider transition ${
+                    tipoIngresoStock === 'STOCK_DIA'
+                      ? 'border-sky-400 bg-sky-500/20 text-sky-200 shadow-[0_0_18px_rgba(56,189,248,0.2)]'
+                      : 'border-slate-800 bg-[#0b101b] text-slate-400 hover:text-white'
+                  }`}
+                >
+                  STOCK DEL DÍA (Camión)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTipoIngresoStock('APERTURA')}
+                  className={`rounded-xl border px-3 py-2.5 text-xs font-extrabold tracking-wider transition ${
+                    tipoIngresoStock === 'APERTURA'
+                      ? 'border-violet-400 bg-violet-500/25 text-violet-200 shadow-[0_0_18px_rgba(167,139,250,0.25)]'
+                      : 'border-slate-800 bg-[#0b101b] text-slate-400 hover:text-white'
+                  }`}
+                >
+                  APERTURA (Sobrante Ant.)
+                </button>
+              </div>
+            )}
 
             {/* Product Type Toggle: POLLO MACHO vs POLLO HEMBRA */}
             <div className="grid grid-cols-2 gap-2">
@@ -1048,13 +1183,33 @@ export function OperacionView(props: OperacionViewProps) {
                 (stocks.length === 0 ? (
                   <p className="p-4 text-center text-slate-500">Sin ingresos aún.</p>
                 ) : (
-                  stocks.slice(0, 12).map((s) => (
+                  stocks.slice(0, 12).map((s) => {
+                    const isAp = tipoIngresoStockOf(s) === 'APERTURA';
+                    return (
                     <div key={s.id} className="flex items-center justify-between px-4 py-2.5">
                       <div>
-                        <span className="font-mono font-bold text-amber-300">{s.origenPlaca}</span>{' '}
-                        <span className="text-slate-300">
-                          · {s.producto === 'MACHO' ? 'Pollo Macho' : 'Pollo Hembra'}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-bold ${
+                              isAp ? 'bg-violet-500/25 text-violet-200' : 'bg-sky-500/20 text-sky-300'
+                            }`}
+                          >
+                            {isAp ? 'APERTURA' : 'STOCK DÍA'}
+                          </span>
+                          <span className="font-mono font-bold text-amber-300">{s.origenPlaca}</span>
+                          <span
+                            className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-bold ${
+                              modalidadOf(s) === 'BENEFICIADO'
+                                ? 'bg-emerald-500/20 text-emerald-300'
+                                : 'bg-amber-500/20 text-amber-300'
+                            }`}
+                          >
+                            {modalidadOf(s)}
+                          </span>
+                          <span className="text-slate-300">
+                            · {s.producto === 'MACHO' ? 'Pollo Macho' : 'Pollo Hembra'}
+                          </span>
+                        </div>
                         <p className="font-mono text-[11px] text-slate-400">
                           {s.jabas} jabas × {s.avesPorJaba} = <strong className="text-white">{s.aves} aves</strong>
                         </p>
@@ -1069,7 +1224,8 @@ export function OperacionView(props: OperacionViewProps) {
                         </button>
                       )}
                     </div>
-                  ))
+                  );
+                  })
                 ))}
 
               {mode === 'pedidos' &&

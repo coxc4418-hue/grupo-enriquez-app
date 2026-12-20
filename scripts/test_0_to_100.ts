@@ -3,7 +3,9 @@ import * as XLSX from 'xlsx';
 import {
   computeBeneficiadoResumen,
   computeDevolucionesResumen,
+  computeJabasContinuoPorDia,
   computeJabasSaldo,
+  computeJornadaSobrante,
   computePedidoGlobalAvance,
   computePedidosResumen,
   computePesadasPorCamion,
@@ -450,6 +452,116 @@ async function runUnitAndFlowTests() {
   assert.equal(extractHora('15/12 06:15:22'), '06:15:22', 'extractHora debe extraer HH:mm:ss exacto');
   console.log('  [OK] Pedido Global (300M/100H -> 100M/50H Vivo + 1400M/450H Benef. -> descuentos en vivo exactos)');
 
+  // 6c. Sobrante del día anterior -> Apertura del día siguiente (Stock + Pedido Global)
+  const sobPrev = computeJornadaSobrante(jornadaGlobal, stocks, pesadasAndreeu, DEFAULT_CONFIG);
+  assert.equal(sobPrev.vivoMachoJabas, 70, 'Sobrante Vivo Macho = 70 jabas');
+  assert.equal(sobPrev.vivoHembraJabas, 40, 'Sobrante Vivo Hembra = 40 jabas');
+  assert.equal(sobPrev.benMachoUnd, 1260, 'Sobrante Beneficiado Macho = 1260 und');
+  assert.equal(sobPrev.benHembraUnd, 405, 'Sobrante Beneficiado Hembra = 405 und');
+  const stocksConApertura: StockIngreso[] = [
+    ...stocks,
+    {
+      id: 'st-ap-1',
+      jornadaId: jornada.id,
+      origenId: 'ori-apertura',
+      origenPlaca: 'APERTURA',
+      modalidad: 'VIVO',
+      tipoIngreso: 'APERTURA',
+      producto: 'MACHO',
+      avesPorJaba: 7,
+      jabas: 12,
+      aves: 84,
+      pesoBruto: 0,
+      pesadorNombre: 'Admin',
+      creadoEn: '02/12 04:00:00',
+      creadoMs: 0,
+    },
+  ];
+  const stApSum = computeStockSummary(stocksConApertura, pesadas);
+  assert.equal(stApSum.apertura.totalJabas, 12, 'Apertura separada = 12 jabas');
+  assert.equal(stApSum.stockDia.totalJabas, 45, 'Stock del día = 45 jabas');
+  assert.equal(stApSum.ingreso.totalJabas, 57, 'Total disponible (Apertura + Stock Día) = 57 jabas');
+  console.log('  [OK] Sobrante del día y Apertura del día siguiente (separación Apertura vs Stock Día exactos)');
+
+  // 6d. Jabas Continuas (ejemplo exacto de Andreeu: LEVANO Día 1 vende 30, recojo 5 -> 25; Día 2 inicia en 25 incluso con jornada cerrada)
+  const jDia1: Jornada = { ...jornada, id: 'j-d1', codigo: '20261219-040000', fechaRegistro: '2026/12/19', estado: 'C' };
+  const jDia2: Jornada = { ...jornada, id: 'j-d2', codigo: '20261220-040000', fechaRegistro: '2026/12/20', estado: 'A' };
+  const pesJabasTest: PesadaItem[] = [
+    {
+      ...pesadasAndreeu[0],
+      id: 'pj-1',
+      jornadaId: jDia1.id,
+      clienteId: 'cli-lev',
+      clienteNombre: 'LEVANO',
+      esAdicional: false,
+      jabas: 30,
+    },
+    {
+      ...pesadasAndreeu[0],
+      id: 'pj-2',
+      jornadaId: jDia2.id,
+      clienteId: 'cli-lev',
+      clienteNombre: 'LEVANO',
+      esAdicional: false,
+      jabas: 10,
+    },
+    {
+      ...pesadasAndreeu[0],
+      id: 'pj-3',
+      jornadaId: jDia2.id,
+      clienteId: 'cli-lev',
+      clienteNombre: 'LEVANO',
+      esAdicional: true,
+      jabas: 4,
+    },
+  ];
+  const movsJabasTest: JabaMovimiento[] = [
+    {
+      id: 'jm-1',
+      jornadaId: 'CONTINUO',
+      fechaDia: '2026-12-19',
+      clienteId: 'cli-lev',
+      clienteNombre: 'LEVANO',
+      tipo: 'DEVUELTA',
+      cantidad: 5,
+      observacion: 'Recojo día 1',
+      pesadorNombre: 'Admin',
+      fechaHora: '19/12 15:00:00',
+      creadoMs: 1000,
+    },
+    {
+      id: 'jm-2',
+      jornadaId: 'CONTINUO',
+      fechaDia: '2026-12-20',
+      clienteId: 'cli-lev',
+      clienteNombre: 'LEVANO',
+      tipo: 'DEVUELTA',
+      cantidad: 8,
+      observacion: 'Recojo día 2',
+      pesadorNombre: 'Admin',
+      fechaHora: '20/12 16:00:00',
+      creadoMs: 2000,
+    },
+  ];
+  const kD1 = computeJabasContinuoPorDia('2026-12-19', pesJabasTest, movsJabasTest, [jDia1, jDia2]);
+  const lev1 = kD1.rows.find((r) => r.clienteNombre === 'LEVANO');
+  assert.ok(lev1, 'LEVANO debe aparecer en Día 1');
+  assert.equal(lev1.stockInicial, 0);
+  assert.equal(lev1.venta, 30);
+  assert.equal(lev1.ventaExtra, 0);
+  assert.equal(lev1.recojo, 5);
+  assert.equal(lev1.stockFinal, 25);
+
+  const kD2 = computeJabasContinuoPorDia('2026-12-20', pesJabasTest, movsJabasTest, [jDia1, jDia2]);
+  const lev2 = kD2.rows.find((r) => r.clienteNombre === 'LEVANO');
+  assert.ok(lev2, 'LEVANO debe continuar en Día 2 aunque Día 1 esté cerrado');
+  assert.equal(lev2.stockInicial, 25, 'Stock Inicial Día 2 = Stock Final Día 1 (25)');
+  assert.equal(lev2.venta, 10, 'Venta Día 2 = 10');
+  assert.equal(lev2.ventaExtra, 4, 'Venta Extra Día 2 = 4');
+  assert.equal(lev2.recojo, 8, 'Recojo Día 2 = 8');
+  assert.equal(lev2.stockFinal, 31, 'Stock Final Día 2 = 25 + 10 + 4 - 8 = 31');
+  console.log('  [OK] Kardex Continuo de Jabas (LEVANO Día 1: 0+30-5=25 -> Día 2: 25+10+4-8=31 independiente de jornada)');
+
   // 7. Exportación Excel 7 hojas (con Pedido Global y columna Hora explícita)
   const { workbook, fileName, summaryText } = buildEnriquezWorkbook({
     jornada: jornadaGlobal,
@@ -493,7 +605,7 @@ async function runLiveHttpTests() {
     { url: 'https://app-grupo-enriquez.web.app/admin', label: 'App Panel Admin Route', expect: ['Grupo Enriquez'] },
     { url: 'https://app-grupo-enriquez.web.app/manifest.webmanifest', label: 'PWA Manifest Planta', expect: ['Grupo Enriquez'] },
     { url: 'https://app-grupo-enriquez.web.app/manifest-admin.webmanifest', label: 'PWA Manifest Admin', expect: ['Enriquez Admin'] },
-    { url: 'https://app-grupo-enriquez.web.app/sw.js', label: 'Service Worker v3.2.4', expect: ['grupo-enriquez-v3.2.4'] },
+    { url: 'https://app-grupo-enriquez.web.app/sw.js', label: 'Service Worker v3.2.5', expect: ['grupo-enriquez-v3.2.5'] },
   ];
 
   for (const item of urls) {

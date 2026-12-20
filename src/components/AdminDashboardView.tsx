@@ -32,7 +32,15 @@ import type {
   UserAccount,
   UserRole,
 } from '../types/enriquez';
-import { computePedidosResumen, extractHora, fmtInt, fmtNum, modalidadLabel, modalidadOf } from '../utils/calculations';
+import {
+  computePedidosResumen,
+  extractHora,
+  fmtInt,
+  fmtNum,
+  modalidadLabel,
+  modalidadOf,
+  type JornadaSobranteResumen,
+} from '../utils/calculations';
 import { PedidoGlobalBoard } from './PedidoGlobalBoard';
 
 interface AdminDashboardViewProps {
@@ -46,6 +54,7 @@ interface AdminDashboardViewProps {
   allPesadas: PesadaItem[];
   allDevoluciones: DevolucionItem[];
   auditoriaEliminaciones: EliminacionAuditItem[];
+  prevJornadaSobrante?: JornadaSobranteResumen | null;
   onSelectJornadaAndView: (jornadaId: string) => void;
   onOpenJornada: (sede: Sede, fechaDespachoIso?: string) => Promise<void>;
   onCloseJornada: (jornada: Jornada) => Promise<void>;
@@ -64,6 +73,13 @@ interface AdminDashboardViewProps {
       vivoJabasHembra: number;
       avesPorJabaMacho: number;
       avesPorJabaHembra: number;
+      aperturaVivoMacho?: number;
+      aperturaVivoHembra?: number;
+      aperturaBenMachoJabas?: number;
+      aperturaBenHembraJabas?: number;
+      aperturaBenMachoUndExtra?: number;
+      aperturaBenHembraUndExtra?: number;
+      origenAperturaCodigo?: string;
     },
   ) => Promise<void>;
   onExportJornada: (jornada: Jornada, sendMail: boolean) => void;
@@ -89,6 +105,7 @@ export function AdminDashboardView({
   allPesadas,
   allDevoluciones,
   auditoriaEliminaciones,
+  prevJornadaSobrante,
   onSelectJornadaAndView,
   onOpenJornada,
   onCloseJornada,
@@ -126,16 +143,36 @@ export function AdminDashboardView({
   const [editJorSedeId, setEditJorSedeId] = useState('');
   const [savingEditJor, setSavingEditJor] = useState(false);
 
-  // Pedido / Stock Global del día (Solo Admin) — Entrada directa VIVO (JM/JH) + BENEFICIADO (JM/JH)
+  // Pedido / Stock Global del día (Solo Admin) — Entrada directa STOCK NUEVO + APERTURA (Sobrante Anterior)
   const initPg = openJornada?.pedidoGlobal;
-  const [pgVivoM, setPgVivoM] = useState(() => (initPg ? String(initPg.vivoJabasMacho) : ''));
-  const [pgVivoH, setPgVivoH] = useState(() => (initPg ? String(initPg.vivoJabasHembra) : ''));
+  const initApVM = initPg?.aperturaVivoMacho ?? 0;
+  const initApVH = initPg?.aperturaVivoHembra ?? 0;
+  const initApBM = initPg?.aperturaBenMachoJabas ?? 0;
+  const initApBH = initPg?.aperturaBenHembraJabas ?? 0;
+  const initApBMUnd = initPg?.aperturaBenMachoUndExtra ?? 0;
+  const initApBHUnd = initPg?.aperturaBenHembraUndExtra ?? 0;
+
+  const [pgVivoM, setPgVivoM] = useState(() =>
+    initPg ? String(Math.max(0, initPg.vivoJabasMacho - initApVM)) : '',
+  );
+  const [pgVivoH, setPgVivoH] = useState(() =>
+    initPg ? String(Math.max(0, initPg.vivoJabasHembra - initApVH)) : '',
+  );
   const [pgBenM, setPgBenM] = useState(() =>
-    initPg ? String(Math.max(0, initPg.totalJabasMacho - initPg.vivoJabasMacho)) : '',
+    initPg ? String(Math.max(0, initPg.totalJabasMacho - initPg.vivoJabasMacho - initApBM)) : '',
   );
   const [pgBenH, setPgBenH] = useState(() =>
-    initPg ? String(Math.max(0, initPg.totalJabasHembra - initPg.vivoJabasHembra)) : '',
+    initPg ? String(Math.max(0, initPg.totalJabasHembra - initPg.vivoJabasHembra - initApBH)) : '',
   );
+  // Campos de Apertura (sobrante del día anterior)
+  const [apVivoM, setApVivoM] = useState(() => (initApVM > 0 ? String(initApVM) : ''));
+  const [apVivoH, setApVivoH] = useState(() => (initApVH > 0 ? String(initApVH) : ''));
+  const [apBenM, setApBenM] = useState(() => (initApBM > 0 ? String(initApBM) : ''));
+  const [apBenH, setApBenH] = useState(() => (initApBH > 0 ? String(initApBH) : ''));
+  const [apBenMUnd, setApBenMUnd] = useState(() => (initApBMUnd > 0 ? String(initApBMUnd) : ''));
+  const [apBenHUnd, setApBenHUnd] = useState(() => (initApBHUnd > 0 ? String(initApBHUnd) : ''));
+  const [apOrigenCod, setApOrigenCod] = useState(() => initPg?.origenAperturaCodigo || '');
+
   const [pgAvesM, setPgAvesM] = useState(() => String(initPg?.avesPorJabaMacho ?? config.avesPorJabaMacho ?? 7));
   const [pgAvesH, setPgAvesH] = useState(() => String(initPg?.avesPorJabaHembra ?? config.avesPorJabaHembra ?? 9));
   const [savingPg, setSavingPg] = useState(false);
@@ -143,10 +180,23 @@ export function AdminDashboardView({
   useEffect(() => {
     const pg = openJornada?.pedidoGlobal;
     if (!pg) return;
-    setPgVivoM(String(pg.vivoJabasMacho));
-    setPgVivoH(String(pg.vivoJabasHembra));
-    setPgBenM(String(Math.max(0, pg.totalJabasMacho - pg.vivoJabasMacho)));
-    setPgBenH(String(Math.max(0, pg.totalJabasHembra - pg.vivoJabasHembra)));
+    const avm = pg.aperturaVivoMacho ?? 0;
+    const avh = pg.aperturaVivoHembra ?? 0;
+    const abm = pg.aperturaBenMachoJabas ?? 0;
+    const abh = pg.aperturaBenHembraJabas ?? 0;
+    const abmu = pg.aperturaBenMachoUndExtra ?? 0;
+    const abhu = pg.aperturaBenHembraUndExtra ?? 0;
+    setPgVivoM(String(Math.max(0, pg.vivoJabasMacho - avm)));
+    setPgVivoH(String(Math.max(0, pg.vivoJabasHembra - avh)));
+    setPgBenM(String(Math.max(0, pg.totalJabasMacho - pg.vivoJabasMacho - abm)));
+    setPgBenH(String(Math.max(0, pg.totalJabasHembra - pg.vivoJabasHembra - abh)));
+    setApVivoM(avm > 0 ? String(avm) : '');
+    setApVivoH(avh > 0 ? String(avh) : '');
+    setApBenM(abm > 0 ? String(abm) : '');
+    setApBenH(abh > 0 ? String(abh) : '');
+    setApBenMUnd(abmu > 0 ? String(abmu) : '');
+    setApBenHUnd(abhu > 0 ? String(abhu) : '');
+    setApOrigenCod(pg.origenAperturaCodigo || '');
     setPgAvesM(String(pg.avesPorJabaMacho || config.avesPorJabaMacho || 7));
     setPgAvesH(String(pg.avesPorJabaHembra || config.avesPorJabaHembra || 9));
   }, [openJornada?.id, openJornada?.pedidoGlobal?.actualizadoEn, config.avesPorJabaMacho, config.avesPorJabaHembra]);
@@ -529,16 +579,39 @@ export function AdminDashboardView({
         const draftTotal = draftTotalM + draftTotalH;
         const activeSede = sedes.find((s) => s.id === progSedeId) || sedes[0] || null;
 
-        const nVivoM = Math.max(0, Math.floor(Number(pgVivoM) || 0));
-        const nVivoH = Math.max(0, Math.floor(Number(pgVivoH) || 0));
-        const nBenM = Math.max(0, Math.floor(Number(pgBenM) || 0));
-        const nBenH = Math.max(0, Math.floor(Number(pgBenH) || 0));
+        const nApVivoM = Math.max(0, Math.floor(Number(apVivoM) || 0));
+        const nApVivoH = Math.max(0, Math.floor(Number(apVivoH) || 0));
+        const nApBenM = Math.max(0, Math.floor(Number(apBenM) || 0));
+        const nApBenH = Math.max(0, Math.floor(Number(apBenH) || 0));
+        const nApBenMUnd = Math.max(0, Math.floor(Number(apBenMUnd) || 0));
+        const nApBenHUnd = Math.max(0, Math.floor(Number(apBenHUnd) || 0));
+
+        const nNewVivoM = Math.max(0, Math.floor(Number(pgVivoM) || 0));
+        const nNewVivoH = Math.max(0, Math.floor(Number(pgVivoH) || 0));
+        const nNewBenM = Math.max(0, Math.floor(Number(pgBenM) || 0));
+        const nNewBenH = Math.max(0, Math.floor(Number(pgBenH) || 0));
+
+        const nVivoM = nApVivoM + nNewVivoM;
+        const nVivoH = nApVivoH + nNewVivoH;
+        const nBenM = nApBenM + nNewBenM;
+        const nBenH = nApBenH + nNewBenH;
         const nTotalM = nVivoM + nBenM;
         const nTotalH = nVivoH + nBenH;
         const nAvesM = Math.max(1, Math.floor(Number(pgAvesM) || config.avesPorJabaMacho || 7));
         const nAvesH = Math.max(1, Math.floor(Number(pgAvesH) || config.avesPorJabaHembra || 9));
-        const calcBenUndM = nBenM * nAvesM;
-        const calcBenUndH = nBenH * nAvesH;
+        const calcBenUndM = nBenM * nAvesM + nApBenMUnd;
+        const calcBenUndH = nBenH * nAvesH + nApBenHUnd;
+
+        const handleLoadPrevSobrante = () => {
+          if (!prevJornadaSobrante) return;
+          setApVivoM(prevJornadaSobrante.vivoMachoJabas > 0 ? String(prevJornadaSobrante.vivoMachoJabas) : '');
+          setApVivoH(prevJornadaSobrante.vivoHembraJabas > 0 ? String(prevJornadaSobrante.vivoHembraJabas) : '');
+          setApBenM(prevJornadaSobrante.benMachoJabasEq > 0 ? String(prevJornadaSobrante.benMachoJabasEq) : '');
+          setApBenH(prevJornadaSobrante.benHembraJabasEq > 0 ? String(prevJornadaSobrante.benHembraJabasEq) : '');
+          setApBenMUnd(prevJornadaSobrante.benMachoUndRest > 0 ? String(prevJornadaSobrante.benMachoUndRest) : '');
+          setApBenHUnd(prevJornadaSobrante.benHembraUndRest > 0 ? String(prevJornadaSobrante.benHembraUndRest) : '');
+          setApOrigenCod(prevJornadaSobrante.jornadaCodigo);
+        };
 
         const handleSaveGlobal = async (e: FormEvent) => {
           e.preventDefault();
@@ -552,6 +625,13 @@ export function AdminDashboardView({
               vivoJabasHembra: nVivoH,
               avesPorJabaMacho: nAvesM,
               avesPorJabaHembra: nAvesH,
+              aperturaVivoMacho: nApVivoM,
+              aperturaVivoHembra: nApVivoH,
+              aperturaBenMachoJabas: nApBenM,
+              aperturaBenHembraJabas: nApBenH,
+              aperturaBenMachoUndExtra: nApBenMUnd,
+              aperturaBenHembraUndExtra: nApBenHUnd,
+              origenAperturaCodigo: apOrigenCod || undefined,
             });
           } finally {
             setSavingPg(false);
@@ -580,89 +660,201 @@ export function AdminDashboardView({
 
               {openJornada ? (
                 <form onSubmit={handleSaveGlobal} className="mt-4 space-y-4">
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
-                    <label className="block rounded-xl border border-amber-500/40 bg-amber-500/10 p-3">
-                      <span className="block font-mono text-[10px] font-bold uppercase text-amber-300">
-                        VIVO · Macho (JM)
-                      </span>
-                      <input
-                        type="number"
-                        min="0"
-                        value={pgVivoM}
-                        onChange={(e) => setPgVivoM(e.target.value)}
-                        placeholder="Ej. 100"
-                        className="mt-1 w-full rounded-lg border border-amber-500/40 bg-[#121a2d] px-2.5 py-2 font-mono text-base font-bold text-amber-200 outline-none focus:border-amber-400"
-                      />
-                    </label>
-                    <label className="block rounded-xl border border-amber-500/40 bg-amber-500/10 p-3">
-                      <span className="block font-mono text-[10px] font-bold uppercase text-amber-300">
-                        VIVO · Hembra (JH)
-                      </span>
-                      <input
-                        type="number"
-                        min="0"
-                        value={pgVivoH}
-                        onChange={(e) => setPgVivoH(e.target.value)}
-                        placeholder="Ej. 50"
-                        className="mt-1 w-full rounded-lg border border-amber-500/40 bg-[#121a2d] px-2.5 py-2 font-mono text-base font-bold text-amber-200 outline-none focus:border-amber-400"
-                      />
-                    </label>
-                    <label className="block rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3">
-                      <span className="block font-mono text-[10px] font-bold uppercase text-emerald-300">
-                        BENEF. · Macho (JM)
-                      </span>
-                      <input
-                        type="number"
-                        min="0"
-                        value={pgBenM}
-                        onChange={(e) => setPgBenM(e.target.value)}
-                        placeholder="Ej. 200"
-                        className="mt-1 w-full rounded-lg border border-emerald-500/40 bg-[#121a2d] px-2.5 py-2 font-mono text-base font-bold text-emerald-200 outline-none focus:border-emerald-400"
-                      />
-                    </label>
-                    <label className="block rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3">
-                      <span className="block font-mono text-[10px] font-bold uppercase text-emerald-300">
-                        BENEF. · Hembra (JH)
-                      </span>
-                      <input
-                        type="number"
-                        min="0"
-                        value={pgBenH}
-                        onChange={(e) => setPgBenH(e.target.value)}
-                        placeholder="Ej. 50"
-                        className="mt-1 w-full rounded-lg border border-emerald-500/40 bg-[#121a2d] px-2.5 py-2 font-mono text-base font-bold text-emerald-200 outline-none focus:border-emerald-400"
-                      />
-                    </label>
-                    <label className="block rounded-xl border border-slate-800 bg-[#0b101b] p-3">
-                      <span className="block font-mono text-[10px] font-bold uppercase text-slate-400">
-                        Aves/Jaba Macho
-                      </span>
-                      <input
-                        type="number"
-                        min="1"
-                        value={pgAvesM}
-                        onChange={(e) => setPgAvesM(e.target.value)}
-                        className="mt-1 w-full rounded-lg border border-slate-700 bg-[#121a2d] px-2.5 py-2 font-mono text-base font-bold text-slate-200 outline-none focus:border-sky-400"
-                      />
-                    </label>
-                    <label className="block rounded-xl border border-slate-800 bg-[#0b101b] p-3">
-                      <span className="block font-mono text-[10px] font-bold uppercase text-slate-400">
-                        Aves/Jaba Hembra
-                      </span>
-                      <input
-                        type="number"
-                        min="1"
-                        value={pgAvesH}
-                        onChange={(e) => setPgAvesH(e.target.value)}
-                        className="mt-1 w-full rounded-lg border border-slate-700 bg-[#121a2d] px-2.5 py-2 font-mono text-base font-bold text-slate-200 outline-none focus:border-pink-400"
-                      />
-                    </label>
+                  {/* BLOQUE 1: APERTURA (SOBRANTE DEL DÍA ANTERIOR) */}
+                  <div className="rounded-xl border border-violet-400/40 bg-violet-500/[0.08] p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-violet-300">
+                          1. APERTURA · Sobrante del Día Anterior (Opcional)
+                        </span>
+                        <p className="text-[11px] text-slate-300">
+                          Lo que te quedó sin vender ayer pasa aquí como <strong>Apertura</strong> para venderlo hoy
+                          (solo o sumado al stock nuevo).
+                        </p>
+                      </div>
+                      {prevJornadaSobrante && prevJornadaSobrante.hasAnySobrante && (
+                        <button
+                          type="button"
+                          onClick={handleLoadPrevSobrante}
+                          className="rounded-xl bg-gradient-to-r from-violet-500 to-amber-400 px-3.5 py-2 text-[11px] font-extrabold text-slate-950 shadow hover:brightness-110"
+                        >
+                          Traer Sobrante Anterior ({prevJornadaSobrante.fechaRegistro})
+                        </button>
+                      )}
+                    </div>
+                    <div className="mt-3 grid gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+                      <label className="block rounded-lg border border-violet-500/35 bg-[#0b101b] p-2.5">
+                        <span className="block font-mono text-[9px] font-bold uppercase text-amber-300">
+                          Ap. VIVO Macho (j)
+                        </span>
+                        <input
+                          type="number"
+                          min="0"
+                          value={apVivoM}
+                          onChange={(e) => setApVivoM(e.target.value)}
+                          placeholder="0"
+                          className="mt-1 w-full rounded-lg border border-slate-700 bg-[#121a2d] px-2 py-1.5 font-mono text-sm font-bold text-violet-200 outline-none focus:border-violet-400"
+                        />
+                      </label>
+                      <label className="block rounded-lg border border-violet-500/35 bg-[#0b101b] p-2.5">
+                        <span className="block font-mono text-[9px] font-bold uppercase text-amber-300">
+                          Ap. VIVO Hembra (j)
+                        </span>
+                        <input
+                          type="number"
+                          min="0"
+                          value={apVivoH}
+                          onChange={(e) => setApVivoH(e.target.value)}
+                          placeholder="0"
+                          className="mt-1 w-full rounded-lg border border-slate-700 bg-[#121a2d] px-2 py-1.5 font-mono text-sm font-bold text-violet-200 outline-none focus:border-violet-400"
+                        />
+                      </label>
+                      <label className="block rounded-lg border border-violet-500/35 bg-[#0b101b] p-2.5">
+                        <span className="block font-mono text-[9px] font-bold uppercase text-emerald-300">
+                          Ap. BENEF. Macho (j)
+                        </span>
+                        <input
+                          type="number"
+                          min="0"
+                          value={apBenM}
+                          onChange={(e) => setApBenM(e.target.value)}
+                          placeholder="0"
+                          className="mt-1 w-full rounded-lg border border-slate-700 bg-[#121a2d] px-2 py-1.5 font-mono text-sm font-bold text-violet-200 outline-none focus:border-violet-400"
+                        />
+                      </label>
+                      <label className="block rounded-lg border border-violet-500/35 bg-[#0b101b] p-2.5">
+                        <span className="block font-mono text-[9px] font-bold uppercase text-emerald-300">
+                          Ap. BENEF. Hembra (j)
+                        </span>
+                        <input
+                          type="number"
+                          min="0"
+                          value={apBenH}
+                          onChange={(e) => setApBenH(e.target.value)}
+                          placeholder="0"
+                          className="mt-1 w-full rounded-lg border border-slate-700 bg-[#121a2d] px-2 py-1.5 font-mono text-sm font-bold text-violet-200 outline-none focus:border-violet-400"
+                        />
+                      </label>
+                      <label className="block rounded-lg border border-violet-500/35 bg-[#0b101b] p-2.5">
+                        <span className="block font-mono text-[9px] font-bold uppercase text-cyan-300">
+                          Ap. Benef. M (u. sueltas)
+                        </span>
+                        <input
+                          type="number"
+                          min="0"
+                          value={apBenMUnd}
+                          onChange={(e) => setApBenMUnd(e.target.value)}
+                          placeholder="0"
+                          className="mt-1 w-full rounded-lg border border-slate-700 bg-[#121a2d] px-2 py-1.5 font-mono text-sm font-bold text-cyan-200 outline-none focus:border-cyan-400"
+                        />
+                      </label>
+                      <label className="block rounded-lg border border-violet-500/35 bg-[#0b101b] p-2.5">
+                        <span className="block font-mono text-[9px] font-bold uppercase text-cyan-300">
+                          Ap. Benef. H (u. sueltas)
+                        </span>
+                        <input
+                          type="number"
+                          min="0"
+                          value={apBenHUnd}
+                          onChange={(e) => setApBenHUnd(e.target.value)}
+                          placeholder="0"
+                          className="mt-1 w-full rounded-lg border border-slate-700 bg-[#121a2d] px-2 py-1.5 font-mono text-sm font-bold text-cyan-200 outline-none focus:border-cyan-400"
+                        />
+                      </label>
+                    </div>
                   </div>
 
-                  {/* Vista previa automática Total + Vivo + Beneficiado Unidades */}
+                  {/* BLOQUE 2: STOCK NUEVO DEL DÍA */}
+                  <div className="space-y-2">
+                    <span className="block font-mono text-[10px] font-bold uppercase tracking-wider text-sky-300">
+                      2. STOCK NUEVO DEL DÍA (Camión / Compra de Hoy)
+                    </span>
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+                      <label className="block rounded-xl border border-amber-500/40 bg-amber-500/10 p-3">
+                        <span className="block font-mono text-[10px] font-bold uppercase text-amber-300">
+                          VIVO · Macho (JM)
+                        </span>
+                        <input
+                          type="number"
+                          min="0"
+                          value={pgVivoM}
+                          onChange={(e) => setPgVivoM(e.target.value)}
+                          placeholder="Ej. 100"
+                          className="mt-1 w-full rounded-lg border border-amber-500/40 bg-[#121a2d] px-2.5 py-2 font-mono text-base font-bold text-amber-200 outline-none focus:border-amber-400"
+                        />
+                      </label>
+                      <label className="block rounded-xl border border-amber-500/40 bg-amber-500/10 p-3">
+                        <span className="block font-mono text-[10px] font-bold uppercase text-amber-300">
+                          VIVO · Hembra (JH)
+                        </span>
+                        <input
+                          type="number"
+                          min="0"
+                          value={pgVivoH}
+                          onChange={(e) => setPgVivoH(e.target.value)}
+                          placeholder="Ej. 50"
+                          className="mt-1 w-full rounded-lg border border-amber-500/40 bg-[#121a2d] px-2.5 py-2 font-mono text-base font-bold text-amber-200 outline-none focus:border-amber-400"
+                        />
+                      </label>
+                      <label className="block rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3">
+                        <span className="block font-mono text-[10px] font-bold uppercase text-emerald-300">
+                          BENEF. · Macho (JM)
+                        </span>
+                        <input
+                          type="number"
+                          min="0"
+                          value={pgBenM}
+                          onChange={(e) => setPgBenM(e.target.value)}
+                          placeholder="Ej. 200"
+                          className="mt-1 w-full rounded-lg border border-emerald-500/40 bg-[#121a2d] px-2.5 py-2 font-mono text-base font-bold text-emerald-200 outline-none focus:border-emerald-400"
+                        />
+                      </label>
+                      <label className="block rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3">
+                        <span className="block font-mono text-[10px] font-bold uppercase text-emerald-300">
+                          BENEF. · Hembra (JH)
+                        </span>
+                        <input
+                          type="number"
+                          min="0"
+                          value={pgBenH}
+                          onChange={(e) => setPgBenH(e.target.value)}
+                          placeholder="Ej. 50"
+                          className="mt-1 w-full rounded-lg border border-emerald-500/40 bg-[#121a2d] px-2.5 py-2 font-mono text-base font-bold text-emerald-200 outline-none focus:border-emerald-400"
+                        />
+                      </label>
+                      <label className="block rounded-xl border border-slate-800 bg-[#0b101b] p-3">
+                        <span className="block font-mono text-[10px] font-bold uppercase text-slate-400">
+                          Aves/Jaba Macho
+                        </span>
+                        <input
+                          type="number"
+                          min="1"
+                          value={pgAvesM}
+                          onChange={(e) => setPgAvesM(e.target.value)}
+                          className="mt-1 w-full rounded-lg border border-slate-700 bg-[#121a2d] px-2.5 py-2 font-mono text-base font-bold text-slate-200 outline-none focus:border-sky-400"
+                        />
+                      </label>
+                      <label className="block rounded-xl border border-slate-800 bg-[#0b101b] p-3">
+                        <span className="block font-mono text-[10px] font-bold uppercase text-slate-400">
+                          Aves/Jaba Hembra
+                        </span>
+                        <input
+                          type="number"
+                          min="1"
+                          value={pgAvesH}
+                          onChange={(e) => setPgAvesH(e.target.value)}
+                          className="mt-1 w-full rounded-lg border border-slate-700 bg-[#121a2d] px-2.5 py-2 font-mono text-base font-bold text-slate-200 outline-none focus:border-pink-400"
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  {/* Vista previa automática Total (Apertura + Stock Nuevo) */}
                   <div className="grid gap-3 sm:grid-cols-3">
                     <div className="rounded-xl border border-slate-700 bg-[#0b101b] p-3 font-mono text-xs">
-                      <p className="text-[10px] font-bold uppercase text-slate-400">Stock Global Total (Auto)</p>
+                      <p className="text-[10px] font-bold uppercase text-slate-400">
+                        Total Disponible (Apertura + Stock Día)
+                      </p>
                       <p className="mt-1 text-sm font-extrabold text-white">
                         {fmtInt(nTotalM)} JM · {fmtInt(nTotalH)} JH{' '}
                         <span className="text-amber-300">({fmtInt(nTotalM + nTotalH)} j.)</span>
@@ -679,7 +871,7 @@ export function AdminDashboardView({
                         BENEFICIADO (Descuenta en Unidades)
                       </p>
                       <p className="mt-1 text-sm font-extrabold text-emerald-200">
-                        {fmtInt(calcBenUndM)} u. M ({nBenM}j×{nAvesM}) · {fmtInt(calcBenUndH)} u. H ({nBenH}j×{nAvesH})
+                        {fmtInt(calcBenUndM)} u. M · {fmtInt(calcBenUndH)} u. H
                       </p>
                     </div>
                   </div>
@@ -687,11 +879,11 @@ export function AdminDashboardView({
                   <div className="flex justify-end">
                     <button
                       type="submit"
-                      disabled={savingPg || (nTotalM === 0 && nTotalH === 0)}
+                      disabled={savingPg || (nTotalM === 0 && nTotalH === 0 && nApBenMUnd === 0 && nApBenHUnd === 0)}
                       className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-400 to-amber-400 px-5 py-2.5 text-xs font-extrabold text-slate-950 shadow-lg hover:brightness-110 disabled:opacity-40"
                     >
                       <Save className="h-4 w-4" />
-                      {savingPg ? 'Guardando...' : 'Guardar Pedido / Stock Global en Vivo'}
+                      {savingPg ? 'Guardando...' : 'Guardar Apertura + Stock Global en Vivo'}
                     </button>
                   </div>
                 </form>

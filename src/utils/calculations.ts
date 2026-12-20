@@ -1,5 +1,6 @@
 import type {
   AppConfig,
+  Cliente,
   DevolucionItem,
   JabaMovimiento,
   Jornada,
@@ -9,7 +10,50 @@ import type {
   PesadaItem,
   StockIngreso,
   TipoBeneficiado,
+  TipoIngresoStock,
 } from '../types/enriquez';
+
+export function todayPeruIso(now: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Lima',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now);
+  const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+  return `${map.year}-${map.month}-${map.day}`;
+}
+
+export function msToPeruIso(ms?: number): string {
+  return todayPeruIso(ms ? new Date(ms) : new Date());
+}
+
+export function normalizeDateIso(raw?: string | null): string | null {
+  if (!raw) return null;
+  const clean = raw.trim().slice(0, 10).replace(/\//g, '-');
+  return /^\d{4}-\d{2}-\d{2}$/.test(clean) ? clean : null;
+}
+
+export function getLastNDaysPeru(days = 3, baseDate: Date = new Date()): { iso: string; label: string; shortLabel: string }[] {
+  const todayIso = todayPeruIso(baseDate);
+  const [y, m, d] = todayIso.split('-').map(Number);
+  const anchorUtc = Date.UTC(y, m - 1, d, 12, 0, 0);
+  const out: { iso: string; label: string; shortLabel: string }[] = [];
+  for (let i = 0; i < days; i++) {
+    const dt = new Date(anchorUtc - i * 86400_000);
+    const iso = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+    const ddmm = `${String(dt.getUTCDate()).padStart(2, '0')}/${String(dt.getUTCMonth() + 1).padStart(2, '0')}`;
+    const rel = i === 0 ? 'Hoy' : i === 1 ? 'Ayer' : i === 2 ? 'Anteayer' : ddmm;
+    out.push({ iso, label: `${rel} (${ddmm})`, shortLabel: rel });
+  }
+  return out;
+}
+
+export function tipoIngresoStockOf(item: { tipoIngreso?: TipoIngresoStock; origenPlaca?: string }): TipoIngresoStock {
+  if (item.tipoIngreso === 'APERTURA') return 'APERTURA';
+  if (!item.tipoIngreso && (item.origenPlaca || '').toUpperCase().includes('APERTURA')) return 'APERTURA';
+  return 'STOCK_DIA';
+}
 
 export function extractHora(fechaHora?: string): string {
   if (!fechaHora) return '—';
@@ -38,6 +82,16 @@ export interface PedidoGlobalAvance {
   totalJabasHembra: number;
   avesPorJabaMacho: number;
   avesPorJabaHembra: number;
+  hasApertura: boolean;
+  apertura: {
+    vivoMachoJabas: number;
+    vivoHembraJabas: number;
+    benMachoJabas: number;
+    benHembraJabas: number;
+    benMachoUndExtra: number;
+    benHembraUndExtra: number;
+    origenCodigo?: string;
+  };
   vivo: {
     machoProgJabas: number;
     machoDespJabas: number;
@@ -81,8 +135,21 @@ export function computePedidoGlobalAvance(
 
   const benMachoJabas = Math.max(0, totalJabasMacho - vivoMachoProg);
   const benHembraJabas = Math.max(0, totalJabasHembra - vivoHembraProg);
-  const benMachoProgUnd = benMachoJabas * avesM;
-  const benHembraProgUnd = benHembraJabas * avesH;
+  const aperturaBenMachoUndExtra = Math.max(0, Math.floor(pg?.aperturaBenMachoUndExtra ?? 0));
+  const aperturaBenHembraUndExtra = Math.max(0, Math.floor(pg?.aperturaBenHembraUndExtra ?? 0));
+  const benMachoProgUnd = benMachoJabas * avesM + aperturaBenMachoUndExtra;
+  const benHembraProgUnd = benHembraJabas * avesH + aperturaBenHembraUndExtra;
+  const aperturaVivoMacho = Math.max(0, Math.floor(pg?.aperturaVivoMacho ?? 0));
+  const aperturaVivoHembra = Math.max(0, Math.floor(pg?.aperturaVivoHembra ?? 0));
+  const aperturaBenMachoJabas = Math.max(0, Math.floor(pg?.aperturaBenMachoJabas ?? 0));
+  const aperturaBenHembraJabas = Math.max(0, Math.floor(pg?.aperturaBenHembraJabas ?? 0));
+  const hasApertura =
+    aperturaVivoMacho > 0 ||
+    aperturaVivoHembra > 0 ||
+    aperturaBenMachoJabas > 0 ||
+    aperturaBenHembraJabas > 0 ||
+    aperturaBenMachoUndExtra > 0 ||
+    aperturaBenHembraUndExtra > 0;
 
   let vivoMachoDesp = 0;
   let vivoHembraDesp = 0;
@@ -123,11 +190,27 @@ export function computePedidoGlobalAvance(
   }
 
   return {
-    configured: Boolean(pg && (totalJabasMacho > 0 || totalJabasHembra > 0)),
+    configured: Boolean(
+      pg &&
+        (totalJabasMacho > 0 ||
+          totalJabasHembra > 0 ||
+          aperturaBenMachoUndExtra > 0 ||
+          aperturaBenHembraUndExtra > 0),
+    ),
     totalJabasMacho,
     totalJabasHembra,
     avesPorJabaMacho: avesM,
     avesPorJabaHembra: avesH,
+    hasApertura,
+    apertura: {
+      vivoMachoJabas: aperturaVivoMacho,
+      vivoHembraJabas: aperturaVivoHembra,
+      benMachoJabas: aperturaBenMachoJabas,
+      benHembraJabas: aperturaBenHembraJabas,
+      benMachoUndExtra: aperturaBenMachoUndExtra,
+      benHembraUndExtra: aperturaBenHembraUndExtra,
+      origenCodigo: pg?.origenAperturaCodigo,
+    },
     vivo: {
       machoProgJabas: vivoMachoProg,
       machoDespJabas: vivoMachoDesp,
@@ -188,8 +271,133 @@ export interface StockOrigenRow {
   totalAves: number;
 }
 
+export interface JornadaSobranteResumen {
+  jornadaId: string;
+  jornadaCodigo: string;
+  fechaRegistro: string;
+  sedeNombre: string;
+  vivoMachoJabas: number;
+  vivoHembraJabas: number;
+  benMachoUnd: number;
+  benHembraUnd: number;
+  benMachoJabasEq: number;
+  benMachoUndRest: number;
+  benHembraJabasEq: number;
+  benHembraUndRest: number;
+  stockVivoMachoJabas: number;
+  stockVivoHembraJabas: number;
+  stockBenMachoJabas: number;
+  stockBenHembraJabas: number;
+  avesPorJabaMacho: number;
+  avesPorJabaHembra: number;
+  hasSobranteGlobal: boolean;
+  hasSobranteStock: boolean;
+  hasAnySobrante: boolean;
+}
+
+export function computeJornadaSobrante(
+  jornada: Jornada,
+  stocks: StockIngreso[],
+  pesadas: PesadaItem[],
+  config?: Pick<AppConfig, 'avesPorJabaMacho' | 'avesPorJabaHembra'>,
+): JornadaSobranteResumen {
+  const avesM = jornada.pedidoGlobal?.avesPorJabaMacho || config?.avesPorJabaMacho || 7;
+  const avesH = jornada.pedidoGlobal?.avesPorJabaHembra || config?.avesPorJabaHembra || 9;
+
+  const pgAv = computePedidoGlobalAvance(jornada, pesadas, config);
+  const snap = jornada.sobranteCierre;
+
+  // Sobrante por Stock físico (Vivo vs Beneficiado)
+  const calcStockMod = (mod: ModalidadPollo) => {
+    const sMod = stocks.filter((x) => modalidadOf(x) === mod);
+    const pMod = pesadas.filter((x) => modalidadOf(x) === mod);
+    const sum = computeStockSummary(sMod, pMod);
+    return {
+      machoJabas: Math.max(0, sum.sobrante.machoJabas),
+      hembraJabas: Math.max(0, sum.sobrante.hembraJabas),
+    };
+  };
+  const stkVivo = calcStockMod('VIVO');
+  const stkBen = calcStockMod('BENEFICIADO');
+
+  const vivoMachoJabas = snap
+    ? Math.max(0, snap.vivoMachoJabas)
+    : pgAv.configured
+      ? Math.max(0, pgAv.vivo.machoRestJabas)
+      : stkVivo.machoJabas;
+  const vivoHembraJabas = snap
+    ? Math.max(0, snap.vivoHembraJabas)
+    : pgAv.configured
+      ? Math.max(0, pgAv.vivo.hembraRestJabas)
+      : stkVivo.hembraJabas;
+  const benMachoUnd = snap
+    ? Math.max(0, snap.benMachoUnd)
+    : pgAv.configured
+      ? Math.max(0, pgAv.beneficiado.machoRestUnd)
+      : stkBen.machoJabas * avesM;
+  const benHembraUnd = snap
+    ? Math.max(0, snap.benHembraUnd)
+    : pgAv.configured
+      ? Math.max(0, pgAv.beneficiado.hembraRestUnd)
+      : stkBen.hembraJabas * avesH;
+
+  const stockVivoMachoJabas = snap ? Math.max(0, snap.stockVivoMachoJabas) : stkVivo.machoJabas;
+  const stockVivoHembraJabas = snap ? Math.max(0, snap.stockVivoHembraJabas) : stkVivo.hembraJabas;
+  const stockBenMachoJabas = snap ? Math.max(0, snap.stockBenMachoJabas) : stkBen.machoJabas;
+  const stockBenHembraJabas = snap ? Math.max(0, snap.stockBenHembraJabas) : stkBen.hembraJabas;
+
+  const benMachoJabasEq = Math.floor(benMachoUnd / avesM);
+  const benMachoUndRest = benMachoUnd % avesM;
+  const benHembraJabasEq = Math.floor(benHembraUnd / avesH);
+  const benHembraUndRest = benHembraUnd % avesH;
+
+  const hasSobranteGlobal = vivoMachoJabas > 0 || vivoHembraJabas > 0 || benMachoUnd > 0 || benHembraUnd > 0;
+  const hasSobranteStock =
+    stockVivoMachoJabas > 0 || stockVivoHembraJabas > 0 || stockBenMachoJabas > 0 || stockBenHembraJabas > 0;
+
+  return {
+    jornadaId: jornada.id,
+    jornadaCodigo: jornada.codigo,
+    fechaRegistro: jornada.fechaRegistro,
+    sedeNombre: jornada.sedeNombre,
+    vivoMachoJabas,
+    vivoHembraJabas,
+    benMachoUnd,
+    benHembraUnd,
+    benMachoJabasEq,
+    benMachoUndRest,
+    benHembraJabasEq,
+    benHembraUndRest,
+    stockVivoMachoJabas,
+    stockVivoHembraJabas,
+    stockBenMachoJabas,
+    stockBenHembraJabas,
+    avesPorJabaMacho: avesM,
+    avesPorJabaHembra: avesH,
+    hasSobranteGlobal,
+    hasSobranteStock,
+    hasAnySobrante: hasSobranteGlobal || hasSobranteStock,
+  };
+}
+
 export interface StockSummary {
   rows: StockOrigenRow[];
+  apertura: {
+    machoJabas: number;
+    machoAves: number;
+    hembraJabas: number;
+    hembraAves: number;
+    totalJabas: number;
+    totalAves: number;
+  };
+  stockDia: {
+    machoJabas: number;
+    machoAves: number;
+    hembraJabas: number;
+    hembraAves: number;
+    totalJabas: number;
+    totalAves: number;
+  };
   ingreso: {
     machoJabas: number;
     machoAves: number;
@@ -219,6 +427,24 @@ export interface StockSummary {
 export function computeStockSummary(stocks: StockIngreso[], pesadas: PesadaItem[]): StockSummary {
   const byOrigen = new Map<string, StockOrigenRow>();
 
+  const apertura = {
+    machoJabas: 0,
+    machoAves: 0,
+    hembraJabas: 0,
+    hembraAves: 0,
+    totalJabas: 0,
+    totalAves: 0,
+  };
+
+  const stockDia = {
+    machoJabas: 0,
+    machoAves: 0,
+    hembraJabas: 0,
+    hembraAves: 0,
+    totalJabas: 0,
+    totalAves: 0,
+  };
+
   const ingreso = {
     machoJabas: 0,
     machoAves: 0,
@@ -229,8 +455,13 @@ export function computeStockSummary(stocks: StockIngreso[], pesadas: PesadaItem[
   };
 
   for (const s of stocks) {
-    const cur = byOrigen.get(s.origenPlaca) || {
-      origenPlaca: s.origenPlaca,
+    const isAp = tipoIngresoStockOf(s) === 'APERTURA';
+    const bucket = isAp ? apertura : stockDia;
+    const keyPlaca = isAp && !s.origenPlaca.toUpperCase().includes('APERTURA')
+      ? `APERTURA (${s.origenPlaca})`
+      : s.origenPlaca;
+    const cur = byOrigen.get(keyPlaca) || {
+      origenPlaca: keyPlaca,
       machoJabas: 0,
       machoAves: 0,
       hembraJabas: 0,
@@ -243,17 +474,23 @@ export function computeStockSummary(stocks: StockIngreso[], pesadas: PesadaItem[
       cur.machoAves += s.aves;
       ingreso.machoJabas += s.jabas;
       ingreso.machoAves += s.aves;
+      bucket.machoJabas += s.jabas;
+      bucket.machoAves += s.aves;
     } else {
       cur.hembraJabas += s.jabas;
       cur.hembraAves += s.aves;
       ingreso.hembraJabas += s.jabas;
       ingreso.hembraAves += s.aves;
+      bucket.hembraJabas += s.jabas;
+      bucket.hembraAves += s.aves;
     }
     cur.totalJabas += s.jabas;
     cur.totalAves += s.aves;
     ingreso.totalJabas += s.jabas;
     ingreso.totalAves += s.aves;
-    byOrigen.set(s.origenPlaca, cur);
+    bucket.totalJabas += s.jabas;
+    bucket.totalAves += s.aves;
+    byOrigen.set(keyPlaca, cur);
   }
 
   const despacho = {
@@ -288,6 +525,8 @@ export function computeStockSummary(stocks: StockIngreso[], pesadas: PesadaItem[
 
   return {
     rows: Array.from(byOrigen.values()).sort((a, b) => a.origenPlaca.localeCompare(b.origenPlaca)),
+    apertura,
+    stockDia,
     ingreso,
     despacho,
     sobrante,
@@ -746,7 +985,7 @@ export function computeJabasSaldo(pesadas: PesadaItem[], movimientos: JabaMovimi
       devueltas: 0,
       saldo: 0,
     };
-    if (m.tipo === 'ENTREGADA') cur.entregadasManual += m.cantidad;
+    if (m.tipo === 'ENTREGADA' || m.tipo === 'AJUSTE_INICIAL') cur.entregadasManual += m.cantidad;
     else cur.devueltas += m.cantidad;
     map.set(m.clienteNombre, cur);
   }
@@ -754,6 +993,127 @@ export function computeJabasSaldo(pesadas: PesadaItem[], movimientos: JabaMovimi
   return Array.from(map.values())
     .map((r) => ({ ...r, saldo: r.entregadasDespacho + r.entregadasManual - r.devueltas }))
     .sort((a, b) => a.clienteNombre.localeCompare(b.clienteNombre));
+}
+
+export interface JabaContinuoRow {
+  clienteId: string;
+  clienteNombre: string;
+  stockInicial: number;
+  venta: number; // pesadas programadas del día
+  ventaExtra: number; // pesadas adicionales (+AGREGAR) + entregas extra manuales del día
+  recojo: number; // devoluciones/recojo de jabas vacías del día
+  stockFinal: number; // stockInicial + venta + ventaExtra - recojo
+}
+
+export interface JabaContinuoDiaResult {
+  fechaDia: string;
+  rows: JabaContinuoRow[];
+  movimientosDelDia: JabaMovimiento[];
+  totals: {
+    stockInicial: number;
+    venta: number;
+    ventaExtra: number;
+    recojo: number;
+    stockFinal: number;
+  };
+}
+
+export function resolvePesadaFechaDia(p: PesadaItem, jornadaMap: Map<string, Jornada>): string {
+  const j = jornadaMap.get(p.jornadaId);
+  return normalizeDateIso(j?.fechaRegistro) || msToPeruIso(p.creadoMs);
+}
+
+export function resolveJabaMovFechaDia(m: JabaMovimiento, jornadaMap: Map<string, Jornada>): string {
+  const direct = normalizeDateIso(m.fechaDia);
+  if (direct) return direct;
+  const j = jornadaMap.get(m.jornadaId);
+  return normalizeDateIso(j?.fechaRegistro) || msToPeruIso(m.creadoMs);
+}
+
+/**
+ * Kardex Continuo de Jabas por día (independiente del cierre de jornada).
+ * Ejemplo: si ayer a LEVANO se le vendieron 30 jabas y se recogieron 5, hoy arranca con
+ * Stock Inicial = 25, y luego suma Venta + Venta Extra - Recojo = Stock Final.
+ */
+export function computeJabasContinuoPorDia(
+  fechaDia: string,
+  allPesadas: PesadaItem[],
+  allMovimientos: JabaMovimiento[],
+  jornadas: Jornada[],
+  clientes?: Cliente[],
+): JabaContinuoDiaResult {
+  const targetIso = normalizeDateIso(fechaDia) || todayPeruIso();
+  const jornadaMap = new Map<string, Jornada>(jornadas.map((j) => [j.id, j]));
+  const cliIdByName = new Map<string, string>((clientes || []).map((c) => [c.nombre, c.id]));
+
+  const map = new Map<string, JabaContinuoRow>();
+  const ensure = (clienteNombre: string, clienteId?: string): JabaContinuoRow => {
+    const existing = map.get(clienteNombre);
+    if (existing) return existing;
+    const row: JabaContinuoRow = {
+      clienteId: clienteId || cliIdByName.get(clienteNombre) || '',
+      clienteNombre,
+      stockInicial: 0,
+      venta: 0,
+      ventaExtra: 0,
+      recojo: 0,
+      stockFinal: 0,
+    };
+    map.set(clienteNombre, row);
+    return row;
+  };
+
+  for (const p of allPesadas) {
+    if (!p.jabas) continue;
+    const d = resolvePesadaFechaDia(p, jornadaMap);
+    if (d > targetIso) continue;
+    const row = ensure(p.clienteNombre, p.clienteId);
+    if (d < targetIso) {
+      row.stockInicial += p.jabas;
+    } else {
+      if (p.esAdicional) row.ventaExtra += p.jabas;
+      else row.venta += p.jabas;
+    }
+  }
+
+  const movimientosDelDia: JabaMovimiento[] = [];
+  for (const m of allMovimientos) {
+    const d = resolveJabaMovFechaDia(m, jornadaMap);
+    if (d > targetIso) continue;
+    const row = ensure(m.clienteNombre, m.clienteId);
+    if (d < targetIso) {
+      if (m.tipo === 'DEVUELTA') row.stockInicial -= m.cantidad;
+      else row.stockInicial += m.cantidad;
+    } else {
+      movimientosDelDia.push(m);
+      if (m.tipo === 'AJUSTE_INICIAL') row.stockInicial += m.cantidad;
+      else if (m.tipo === 'ENTREGADA') row.ventaExtra += m.cantidad;
+      else if (m.tipo === 'DEVUELTA') row.recojo += m.cantidad;
+    }
+  }
+
+  const rows = Array.from(map.values())
+    .map((r) => ({
+      ...r,
+      stockFinal: r.stockInicial + r.venta + r.ventaExtra - r.recojo,
+    }))
+    .filter((r) => r.stockInicial !== 0 || r.venta !== 0 || r.ventaExtra !== 0 || r.recojo !== 0 || r.stockFinal !== 0)
+    .sort((a, b) => a.clienteNombre.localeCompare(b.clienteNombre));
+
+  const totals = rows.reduce(
+    (acc, r) => ({
+      stockInicial: acc.stockInicial + r.stockInicial,
+      venta: acc.venta + r.venta,
+      ventaExtra: acc.ventaExtra + r.ventaExtra,
+      recojo: acc.recojo + r.recojo,
+      stockFinal: acc.stockFinal + r.stockFinal,
+    }),
+    { stockInicial: 0, venta: 0, ventaExtra: 0, recojo: 0, stockFinal: 0 },
+  );
+
+  movimientosDelDia.sort((a, b) => (b.creadoMs || 0) - (a.creadoMs || 0));
+
+  return { fechaDia: targetIso, rows, movimientosDelDia, totals };
 }
 
 export function fmtNum(n: number, dec = 1): string {

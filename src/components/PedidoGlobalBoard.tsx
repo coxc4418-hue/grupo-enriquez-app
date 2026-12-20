@@ -87,13 +87,23 @@ export function PedidoGlobalBoard({
               Pedido Global · Avance en Tiempo Real
             </h2>
             <p className="font-mono text-[11px] text-slate-400">
-              Total Ingresado:{' '}
+              Total Disponible:{' '}
               <strong className="text-sky-300">{fmtInt(av.totalJabasMacho)} j. Macho</strong> ·{' '}
               <strong className="text-pink-300">{fmtInt(av.totalJabasHembra)} j. Hembra</strong>{' '}
               <span className="text-slate-500">
                 ({av.avesPorJabaMacho} aves/j M · {av.avesPorJabaHembra} aves/j H)
               </span>
             </p>
+            {av.hasApertura && (
+              <p className="mt-1 inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-violet-400/35 bg-violet-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-violet-200">
+                <span>APERTURA (Sobrante Ant.{av.apertura.origenCodigo ? ` · ${av.apertura.origenCodigo}` : ''}):</span>
+                <span>
+                  VIVO {fmtInt(av.apertura.vivoMachoJabas)}M/{fmtInt(av.apertura.vivoHembraJabas)}H j. · BENEF.{' '}
+                  {fmtInt(av.apertura.benMachoJabas * av.avesPorJabaMacho + av.apertura.benMachoUndExtra)}M/
+                  {fmtInt(av.apertura.benHembraJabas * av.avesPorJabaHembra + av.apertura.benHembraUndExtra)}H u.
+                </span>
+              </p>
+            )}
           </div>
         </div>
         {isAdmin && onConfigureClick && (
@@ -268,7 +278,7 @@ export function PedidoGlobalBoard({
               <th className="px-3 py-2">Cuadro Detallado</th>
               <th className="px-3 py-2 text-right">Stock / Pedido</th>
               <th className="px-3 py-2 text-right">Despachado</th>
-              <th className="px-3 py-2 text-right text-amber-300">Diferencia (Queda)</th>
+              <th className="px-3 py-2 text-right text-amber-300">Sobrante / Queda</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/70">
